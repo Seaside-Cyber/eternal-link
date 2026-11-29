@@ -1,0 +1,10 @@
+{
+  "host": "hub.example.net",
+  "port": 8765,
+  "board": "your-bbs",
+  "token_protected": "",
+  "bbs_executable": "C:\\Path\\To\\MajorBBS\\WGSERVER.EXE",
+  "tls": true,
+  "mode": "client",
+  "max_sessions": 32
+}

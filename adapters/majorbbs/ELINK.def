@@ -1,0 +1,3 @@
+LIBRARY ELINK.DLL
+EXPORTS
+    _init__elink=init__elink @1

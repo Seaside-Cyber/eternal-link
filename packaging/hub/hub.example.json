@@ -1,0 +1,15 @@
+{
+  "host": "127.0.0.1",
+  "port": 8765,
+  "boards": {
+    "bootstrap": "REPLACE_WITH_A_UNIQUE_RANDOM_TOKEN_OF_AT_LEAST_32_CHARACTERS"
+  },
+  "profiles": {
+    "your-bbs": {
+      "name": "Your BBS",
+      "platform": "Synchronet"
+    }
+  },
+  "stats_db": "/var/lib/eternal-link/state.sqlite3",
+  "admin_socket": "/run/eternal-link/admin.sock"
+}

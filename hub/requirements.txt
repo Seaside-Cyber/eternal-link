@@ -1,0 +1,2 @@
+# Required only when the public-room encrypted audit archive is enabled.
+cryptography

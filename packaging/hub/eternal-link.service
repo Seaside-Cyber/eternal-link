@@ -1,0 +1,18 @@
+[Unit]
+Description=Eternal Link hub
+After=network-online.target
+[Service]
+User=eternallink
+Group=eternallink
+RuntimeDirectory=eternal-link
+RuntimeDirectoryMode=0700
+WorkingDirectory=/opt/eternal-link/current/hub
+ExecStart=/usr/bin/python3 /opt/eternal-link/current/hub/hub.py /etc/eternal-link/hub.json
+Restart=on-failure
+NoNewPrivileges=true
+PrivateTmp=true
+ProtectHome=true
+ProtectSystem=strict
+ReadWritePaths=/var/lib/eternal-link /run/eternal-link
+[Install]
+WantedBy=multi-user.target

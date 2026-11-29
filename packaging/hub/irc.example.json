@@ -1,0 +1,9 @@
+{
+  "board": "irc-relay",
+  "token": "REPLACE_WITH_A_SEPARATELY_ISSUED_RELAY_KEY",
+  "hub_port": 8765,
+  "irc_host": "irc.eternalbbs.com",
+  "irc_port": 6697,
+  "nick": "YourUniqueELRelay",
+  "admin_socket": "/run/eternal-link/admin.sock"
+}

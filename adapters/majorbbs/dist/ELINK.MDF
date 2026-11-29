@@ -1,0 +1,17 @@
+; ELINK.MDF - standalone Eternal Link, not Eternal Globals
+Module Name: Eternal Link
+Developer: Seaside Cyber
+Requires:
+Replaces:
+Install:
+Online user manual:
+DLLs: ELINK
+MSGs:
+Btrieve page size: 1024
+Btrieve files: 0
+Cleanup:
+Event-1:
+Event-2:
+Event-3:
+Event-4:
+Add-On Utility:

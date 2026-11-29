@@ -1,0 +1,12 @@
+/sdk/
+/build/
+/artifacts/
+__pycache__/
+*.sqlite3*
+*.local.json
+*.key
+*.pem
+*.pfx
+*.pdb
+.env
+client_build.h

@@ -1,0 +1,11 @@
+{
+  "host": "hub.example.net",
+  "port": 8765,
+  "board": "your-bbs",
+  "token": "",
+  "tls": true,
+  "ansi": true,
+  "layout": "split",
+  "symbol_encoding": "cp437",
+  "sysop_level": 90
+}
