@@ -7,11 +7,13 @@ param(
 $ErrorActionPreference = 'Stop'
 & (Join-Path $PSScriptRoot 'preflight.ps1') -SdkRoot $SdkRoot -TestBoardRoot $TestBoardRoot
 $SdkRoot = (Resolve-Path $SdkRoot).Path
+$clientVersion=(Get-Content (Join-Path $PSScriptRoot '..\..\VERSION') -Raw).Trim()
+if($clientVersion -notmatch '^[0-9A-Za-z.-]{1,40}$'){throw 'Invalid client version'}
 $sourceFiles = @((Join-Path $PSScriptRoot 'ELINK.c'), (Join-Path $PSScriptRoot 'transport.c'), (Join-Path $PSScriptRoot 'transport.h'), (Join-Path $PSScriptRoot 'ELINK.vcxproj'), (Join-Path $PSScriptRoot 'build.ps1'), (Join-Path $PSScriptRoot '..\..\companion\build.ps1'), (Join-Path $PSScriptRoot '..\..\VERSION')) + @(Get-ChildItem (Join-Path $PSScriptRoot '..\..\companion\*.cs') | Sort-Object Name | ForEach-Object FullName)
 $sourceBytes = New-Object IO.MemoryStream
 foreach($sourceFile in $sourceFiles){$part=[IO.File]::ReadAllBytes($sourceFile);$sourceBytes.Write($part,0,$part.Length)}
 $buildId = ([BitConverter]::ToString([Security.Cryptography.SHA256]::Create().ComputeHash($sourceBytes.ToArray()))).Replace('-','').ToLowerInvariant().Substring(0,12)
-[IO.File]::WriteAllText((Join-Path $PSScriptRoot 'client_build.h'), "#define ETERNAL_CLIENT_VERSION `"0.9.3-preview.1`"`r`n#define ETERNAL_CLIENT_BUILD `"$buildId`"`r`n", [Text.Encoding]::ASCII)
+[IO.File]::WriteAllText((Join-Path $PSScriptRoot 'client_build.h'), "#define ETERNAL_CLIENT_VERSION `"$clientVersion`"`r`n#define ETERNAL_CLIENT_BUILD `"$buildId`"`r`n", [Text.Encoding]::ASCII)
 $vswhere = Join-Path ${env:ProgramFiles(x86)} 'Microsoft Visual Studio\Installer\vswhere.exe'
 $vs = & $vswhere -latest -products '*' -requires Microsoft.VisualStudio.Component.VC.Tools.x86.x64 -property installationPath
 $msbuild = Join-Path $vs 'MSBuild\Current\Bin\MSBuild.exe'
@@ -34,7 +36,7 @@ New-Item -ItemType Directory -Force $package | Out-Null
 Copy-Item $dll $package
 Copy-Item (Join-Path $PSScriptRoot 'dist\ELINK.MDF') $package
 $manifest = [ordered]@{
-    clientVersion = '0.9.3-preview.1'
+    clientVersion = $clientVersion
     clientBuild = $buildId
     builtUtc = [DateTime]::UtcNow.ToString('o')
     projectCommit = $(if(Test-Path (Join-Path $repo 'SOURCE_REVISION')){(Get-Content (Join-Path $repo 'SOURCE_REVISION') -Raw).Trim()}else{& git -C $repo rev-parse HEAD})

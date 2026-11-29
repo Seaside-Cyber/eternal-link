@@ -4,7 +4,7 @@ This is separate from joining the existing Eternal Link network. Existing-networ
 sysops need a board ID/key and a client only; see LINK-KEYS.md.
 
 Use Python 3.10+ on Linux, a dedicated unprivileged service account and persistent
-private storage. Full release compatibility is hub 0.9.3-preview.1 from this source.
+private storage. Full release compatibility is hub 0.9.3-preview.2 from this source.
 Copy hub/ into a versioned directory. Copy hub.example.json to private storage,
 replace placeholders with unique cryptographically random bootstrap tokens
 (at least 32 ASCII characters), and keep the file 0600. Never reuse a board key.

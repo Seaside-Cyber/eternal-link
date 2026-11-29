@@ -4,7 +4,7 @@ A standalone cross-BBS chat network by Seaside Cyber. Callers stay inside their
 own BBS while sharing public rooms and private conversations with other boards.
 Eternal Link is separate from Eternal Globals and WorldLink Teleconference.
 
-Current release: **0.9.3-preview.1**. This is the first public preview, not a
+Current release: **0.9.3-preview.2**. This is the first public preview, not a
 claim of a long public version history. Original source is MIT licensed.
 
 - [Get a board ID and unique link key](docs/LINK-KEYS.md)
@@ -18,7 +18,7 @@ claim of a long public version history. Original source is MIT licensed.
 - [External dependencies and rights](THIRD-PARTY-NOTICES.md)
 
 Canonical downloads are the two ZIP assets and SHA256SUMS on the versioned
-[GitHub Release](https://github.com/Seaside-Cyber/eternal-link/releases/tag/v0.9.3-preview.1).
+[GitHub Release](https://github.com/Seaside-Cyber/eternal-link/releases/tag/v0.9.3-preview.2).
 
 ## Features and compatibility
 
@@ -30,7 +30,7 @@ Network roles and board keys are administered by the hub, not chosen by callers.
 Public-room moderation archives are optional and encrypted with a 24-hour limit;
 PMs and private/staff-room conversations are excluded.
 
-Full feature support requires **Eternal Link hub 0.9.3-preview.1 from this source
+Full feature support requires **Eternal Link hub 0.9.3-preview.2 from this source
 release**. The additive newline/JSON protocol keeps older authenticated clients
 usable, but earlier hubs are not certified for the complete UI/permissions in
 this release. MajorBBS DLL and companion must be installed as a matching pair.

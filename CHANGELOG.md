@@ -3,6 +3,13 @@
 Dates below are supported by retained Git or release/acceptance records. Earlier
 public version numbers were not recorded; none are invented here.
 
+## 0.9.3-preview.2 — 2026-11-28
+
+Production caller-menu acceptance found an incorrect Synchronet drop-file macro
+in the preview.1 install instructions. Correct the command to `%nDOOR.SYS`;
+`%f` is not the external-program drop-file path. Runtime feature behavior is
+unchanged. The running clients now report preview.2 with distinct build IDs.
+
 ## 0.9.3-preview.1 — 2026-11-28
 
 First public preview from a clean audited source snapshot. Includes separately
