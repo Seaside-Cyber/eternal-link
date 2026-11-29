@@ -18,7 +18,7 @@ for platform in ('synchronet-door','majorbbs-v10'):
  files['UPGRADE-ROLLBACK.md']=(root/'docs/UPGRADE-ROLLBACK.md').read_bytes()
  if platform=='synchronet-door':
   for f in (root/'doors/stdio').glob('*.py'):files['door/'+f.name]=f.read_bytes()
-  files['board.example.json']=(root/'packaging/door/board.example.json').read_bytes();files['INSTALL.md']=(root/'docs/INSTALL-DOOR.md').read_bytes()
+  files['start-mystic.example.sh']=(root/'packaging/door/start-mystic.example.sh').read_bytes();files['board.example.json']=(root/'packaging/door/board.example.json').read_bytes();files['INSTALL.md']=(root/'docs/INSTALL-DOOR.md').read_bytes()
   label='Synchronet / Mystic POSIX chat door';client_build=BUILD
  else:
   for name in ('ELINK.dll','ELINK.MDF','EternalLinkCompanion.exe'):files[name]=(native/name).read_bytes()

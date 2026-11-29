@@ -50,14 +50,20 @@ See https://wiki.synchro.net/config:cmdline for command-line macros.
 ## Mystic menu registration (Linux)
 
 The same POSIX door was verified through Mystic's actual external-door menu.
-Add an external-program menu entry, generate DOOR.SYS in the node work directory,
-and use native standard-I/O execution. Point it at the same command, replacing
-`%f` with Mystic's actual drop-file path supplied by the configured menu/wrapper.
-Synchronet macros are not Mystic macros. Use an absolute per-node path or a
-wrapper's supplied path; never share one drop file between simultaneous callers.
-Keep caller identity from the host-generated drop file. Verify using two nodes
-before opening the entry to callers. This package does not claim DOS/FOSSIL or
-Windows Mystic support.
+The verified menu command is **DD**, with `%3` supplying the node number:
+
+```
+/opt/eternal-link/0.9.3-preview.1/start-mystic.example.sh %3
+```
+
+First edit BBS_ROOT and CONFIG in the included wrapper to your actual Mystic
+installation and private config paths, then make the wrapper executable. Configure
+DOOR.SYS generation in the node work directory. The verified layout uses
+`tempNODE/DOOR.SYS` beneath the Mystic root; adjust the wrapper if yours differs.
+Use native standard-I/O execution. `%f` above is a Synchronet macro, not a Mystic
+macro. Never share one drop file between simultaneous callers. Keep identity from
+the host-generated drop file and verify two nodes before opening the entry.
+This package does not claim DOS/FOSSIL or Windows Mystic support.
 
 ## First-connect acceptance
 
