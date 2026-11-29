@@ -122,7 +122,7 @@ public static class Program {
   while(Current(s)){
    try{await s.inputReady.WaitAsync(s.stop.Token);}catch(OperationCanceledException){return;}
    string line=null;lock(s.queueLock){if(s.inputs.Count>0)line=s.inputs.Dequeue();}if(line==null)continue;
-   if(line=="@quit"){s.terminal=true;await Emit(s,103,new byte[0]);if(s.tcp!=null)s.tcp.Close();return;}
+   if(line=="@quit"){s.state="Leaving";s.terminal=true;await Emit(s,103,new byte[0]);if(s.tcp!=null)s.tcp.Close();return;}
    if(line=="@network"){
     if((s.flags&1)==0){lock(s.ui.Gate)s.ui.NetworkPending=false;await Say(s,"Sysop key required for /network connection controls.");continue;}
     s.configuring=true;await Emit(s,106,new byte[0]);continue;
@@ -215,7 +215,7 @@ public static class Program {
    }catch(OperationCanceledException){return;}
    catch(Exception ex){if(!(ex is IOException||ex is SocketException||ex is AuthenticationException||ex is ObjectDisposedException||ex is InvalidDataException||ex is InvalidOperationException)){s.terminal=true;s.state="Configuration error";}}
    finally{if(s.tcp!=null)s.tcp.Close();s.stream=null;lock(s.queueLock)s.inputs.Clear();}
-   if(!Current(s))return;if(s.terminal){await Say(s,"Companion configuration failed. Sysop review required.");return;}s.state="Retrying";
+   if(!Current(s)||s.state=="Leaving")return;if(s.terminal){await Say(s,"Companion configuration failed. Sysop review required.");return;}s.state="Retrying";
    await Say(s,"Hub disconnected. Unconfirmed messages are discarded, not replayed. Reconnect returns to lobby; X or /quit still exits.");
    try{await Task.Delay(Math.Min(15000,1000*(1<<Math.Min(attempt++,4)))+new Random().Next(200),s.stop.Token);}catch(OperationCanceledException){return;}
   }

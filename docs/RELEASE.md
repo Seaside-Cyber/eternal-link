@@ -1,6 +1,6 @@
 # Release provenance
 
-Version 0.9.3-preview.2 is an audited clean source snapshot. Internal development
+Version 0.9.3-preview.3 is an audited clean source snapshot. Internal development
 history contained private machine/deployment records and is deliberately excluded.
 Original files and uncommitted changes were privately inventoried before release;
 no internal history was rewritten or overwritten. The public Git commit/tag is

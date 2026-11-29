@@ -3,6 +3,14 @@
 Dates below are supported by retained Git or release/acceptance records. Earlier
 public version numbers were not recorded; none are invented here.
 
+## 0.9.3-preview.3 — 2026-11-28
+
+Real production caller acceptance found a native companion exit race: an
+intentional `/quit` could print a false configuration-failure warning after
+closing the hub socket. Mark intentional departure before closing transport and
+suppress reconnect/configuration diagnostics for that departure. The prior
+native production installation was rolled back before this correction.
+
 ## 0.9.3-preview.2 — 2026-11-28
 
 Production caller-menu acceptance found an incorrect Synchronet drop-file macro

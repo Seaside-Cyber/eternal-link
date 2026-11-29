@@ -5,12 +5,12 @@
 Linux/POSIX, Python 3.10+ with termios/SSL, a standard-I/O capable BBS, trusted
 per-node DOOR.SYS, and outbound connectivity to the assigned hub. ANSI/CP437 at
 80x25 is recommended. Native Windows Synchronet is not supported by this POSIX
-package. Full features require Eternal Link hub 0.9.3-preview.2.
+package. Full features require Eternal Link hub 0.9.3-preview.3.
 
 ## First install
 
 1. Verify the ZIP against SHA256SUMS. Extract into a versioned directory, e.g.
-   `/opt/eternal-link/0.9.3-preview.2`. Keep every Python file in `door/` together.
+   `/opt/eternal-link/0.9.3-preview.3`. Keep every Python file in `door/` together.
 2. Copy `board.example.json` to a private path outside that release, e.g.
    `/etc/eternal-link/board.json`. Give ownership to the BBS service account and
    permissions 0600. Replace host/port and board with the assigned values from
@@ -20,7 +20,7 @@ package. Full features require Eternal Link hub 0.9.3-preview.2.
 3. As the BBS service account, on a private interactive operator terminal:
 
    ```
-   python3 /opt/eternal-link/0.9.3-preview.2/door/door.py \
+   python3 /opt/eternal-link/0.9.3-preview.3/door/door.py \
      --config /etc/eternal-link/board.json --user setup --setup
    ```
 
@@ -39,7 +39,7 @@ and ANSI enabled. The verified native stdio flag combination is settings 0x4005.
 Do not select DOS emulation or socket-handle-only I/O. Example command:
 
 ```
-/usr/bin/python3 /opt/eternal-link/0.9.3-preview.2/door/door.py --config /etc/eternal-link/board.json --door-sys %nDOOR.SYS
+/usr/bin/python3 /opt/eternal-link/0.9.3-preview.3/door/door.py --config /etc/eternal-link/board.json --door-sys %nDOOR.SYS
 ```
 
 `%nDOOR.SYS` expands to the node-directory DOOR.SYS path. Use a quoted
@@ -53,7 +53,7 @@ The same POSIX door was verified through Mystic's actual external-door menu.
 The verified menu command is **DD**, with `%3` supplying the node number:
 
 ```
-/opt/eternal-link/0.9.3-preview.2/start-mystic.example.sh %3
+/opt/eternal-link/0.9.3-preview.3/start-mystic.example.sh %3
 ```
 
 First edit BBS_ROOT and CONFIG in the included wrapper to your actual Mystic
@@ -72,7 +72,7 @@ Switchboard layout (or saved preference), usable prompt and empty Enter roster.
 Have a caller on another board exchange room chat. Tab or `/pms` opens private
 messages; confirm a third caller cannot see them. `/quit` returns to the BBS.
 After the hub master verifies the sysop's stable ID and grants the role,
-`/linkstatus` must show `0.9.3-preview.2` plus the installed build ID. Compare it
+`/linkstatus` must show `0.9.3-preview.3` plus the installed build ID. Compare it
 with BUILD-MANIFEST.json. Ordinary callers are denied the sysop dashboard.
 
 ## Troubleshooting

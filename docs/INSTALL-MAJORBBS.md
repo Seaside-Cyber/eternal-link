@@ -7,7 +7,7 @@ Microsoft Visual C++ 2015-2022 **x86** runtime. Server 2019 and Server 2022 with
 v10.34 are the verified environments. This is not a DOS/16-bit/WorldGroup-emulator
 module. The runtime package contains ELINK.dll, ELINK.MDF and the matching
 EternalLinkCompanion.exe; no compiler/SDK is needed to install those binaries.
-Full features require Eternal Link hub 0.9.3-preview.2.
+Full features require Eternal Link hub 0.9.3-preview.3.
 
 ## First install
 
@@ -42,7 +42,7 @@ Full features require Eternal Link hub 0.9.3-preview.2.
 6. Confirm room chat with a second board, PM isolation with a third caller, and
    `/quit` returning cleanly to the parent BBS menu. Ask the hub master to bind
    your verified board/account ID to the Sysop role, then `/linkstatus` must show
-   **MajorBBS module 0.9.3-preview.2** and the DLL build ID in BUILD-MANIFEST.json.
+   **MajorBBS module 0.9.3-preview.3** and the DLL build ID in BUILD-MANIFEST.json.
 
 Do not replace the lab's board/key/configuration with production values. The
 matching DLL/EXE pair communicates over an ACL-protected local named pipe;
