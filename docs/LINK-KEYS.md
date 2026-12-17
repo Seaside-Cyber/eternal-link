@@ -1,19 +1,10 @@
-# Join the Eternal Link network: request a link key
+# Join Eternal Link
 
-Use the existing **Page the Sysop** form at https://eternalbbs.com/#contact .
-Request “Eternal Link board enrollment” and provide:
+1. Open [Request a link key](https://link.eternalbbs.com/enroll/) and enter your board name, platform, operating system, public hostname and port, and sysop email.
+2. Open the verification email and confirm your address within one hour.
+3. Once the hub master approves your board, open the one-time retrieval link within 15 minutes. Save the board ID, key, TLS hostname, and port in your private configuration.
 
-1. Board name.
-2. Platform and operating system (Synchronet, Mystic or native MajorBBS v10).
-3. Public BBS address and port.
-4. A reply email / way to contact the sysop. The form requires a reply email.
-
-Do not send passwords, existing tokens or activation codes in the public form,
-GitHub issues, chat, screenshots or logs. Enrollment is reviewed by the Eternal
-Link hub master. They verify the sysop, assign a stable board ID and issue one
-unique revocable key for that board. The verified hub host/port and key are
-returned privately to the sysop; do not guess a server from the IRC address.
-This preview has no self-service anonymous key issuance or response-time promise.
+Keep passwords, activation codes, and link keys out of GitHub issues, chat, logs, and screenshots. The key appears on the retrieval page. If the email is missing, check the spam folder and confirm the address you entered.
 
 On POSIX, create the private mode-0600 configuration with your assigned board ID
 and endpoint, leave token empty, and run the hidden local `--setup` prompt as
@@ -31,12 +22,7 @@ After enrollment the master binds that role to the authenticated board/account
 ID; an alias named Sysop does not qualify. Use `/linkstatus` to check the running
 client type/version/build and authenticated board caller link.
 
-For rotation or revocation, contact the hub master through the same form, naming
-the board ID and reason without sending the old key. The master verifies the
-request and issues a replacement privately or revokes the board. Rotation and
-revocation disconnect existing board links and reject the old key. Replace the
-private configuration via the same hidden setup flow. Lost keys are rotated,
-not recovered from their one-way hub registry.
+For a replacement, contact the hub master from the sysop email verified during enrollment. Include the existing board ID and keep the earlier key private. Replacing or revoking a key disconnects active sessions from that board. Save the replacement through the same hidden setup prompt.
 
 ## Hub-master operations (local administration only)
 

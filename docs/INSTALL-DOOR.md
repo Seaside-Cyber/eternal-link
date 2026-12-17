@@ -5,7 +5,7 @@
 Linux/POSIX, Python 3.10+ with termios/SSL, a standard-I/O capable BBS, trusted
 per-node DOOR.SYS, and outbound connectivity to the assigned hub. ANSI/CP437 at
 80x25 is recommended. Native Windows Synchronet is not supported by this POSIX
-package. Full features require Eternal Link hub 0.9.3-preview.3.
+package. The hosted Eternal Link hub accepts these 0.9.3-preview.3 clients.
 
 ## First install
 

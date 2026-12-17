@@ -7,7 +7,7 @@ Microsoft Visual C++ 2015-2022 **x86** runtime. Server 2019 and Server 2022 with
 v10.34 are the verified environments. This is not a DOS/16-bit/WorldGroup-emulator
 module. The runtime package contains ELINK.dll, ELINK.MDF and the matching
 EternalLinkCompanion.exe; no compiler/SDK is needed to install those binaries.
-Full features require Eternal Link hub 0.9.3-preview.3.
+The hosted Eternal Link hub accepts these 0.9.3-preview.3 clients.
 
 ## First install
 
