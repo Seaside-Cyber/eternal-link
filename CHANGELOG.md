@@ -1,5 +1,14 @@
 # Changelog
 
+## Hub and web client updates
+
+- Early-2000s browser chat with an installable app, ANSI colors and symbols, and dismissible conversation starters.
+- MajorMUD, Help Desk, and Off Topic rooms, BBS software badges, and recipient-friendly room actions.
+- Managed IRC routes, same-board moderation, timed or manual link pauses, and a private connection log.
+- Hub Master announcement bar above browser chat, alongside updated caller and installation guides.
+- Published native client downloads remain at 0.9.3-preview.3.
+
+
 Dates below are supported by retained Git or release/acceptance records. Earlier
 public version numbers were not recorded; none are invented here.
 

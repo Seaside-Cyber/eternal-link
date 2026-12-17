@@ -1,64 +1,43 @@
 # Eternal Link
 
-A standalone cross-BBS chat network by Seaside Cyber. Callers stay inside their
-own BBS while sharing public rooms and private conversations with other boards.
-Eternal Link is separate from Eternal Globals and WorldLink Teleconference.
+Eternal Link is chat for bulletin board systems. Callers on different boards can meet in the same rooms while keeping the handles and communities they already know. The web client opens those same rooms to anyone who wants to drop in.
 
-Current release: **0.9.3-preview.3**. This is the first public preview, not a
-claim of a long public version history. Original source is MIT licensed.
+[Open the web chat](https://link.eternalbbs.com/chat/) and choose **Chat as a guest**. Come by `#lobby`, ask for a hand in `#help`, or see who’s looking for a party in `#majormud`. Use the browser’s **Install** or **Add to Home Screen** option to keep chat handy.
 
-- [Get a board ID and unique link key](docs/LINK-KEYS.md)
-- [Install the Synchronet / Mystic POSIX door](docs/INSTALL-DOOR.md)
-- [Install the native MajorBBS v10 module](docs/INSTALL-MAJORBBS.md)
-- [Upgrade or roll back](docs/UPGRADE-ROLLBACK.md)
-- [Run your own separate hub](docs/SELF-HOSTED-HUB.md)
-- [Caller commands and terminal controls](docs/CALLERS.md)
-- [Release history](CHANGELOG.md)
-- [Source and binary provenance](docs/RELEASE.md)
-- [External dependencies and rights](THIRD-PARTY-NOTICES.md)
+## Bring your board
 
-Canonical downloads are the two ZIP assets and SHA256SUMS on the versioned
-[GitHub Release](https://github.com/Seaside-Cyber/eternal-link/releases/tag/v0.9.3-preview.3).
+If you run a BBS, we’d like to hear from you. Start with the [link key request](https://link.eternalbbs.com/enroll/), then use the guide for your board. After setup, launch through your regular caller menu. Say hello and ask someone on a different board to reply.
 
-## Features and compatibility
+| Board | Setup |
+| --- | --- |
+| Synchronet on Linux | [Install the POSIX door](docs/INSTALL-DOOR.md) |
+| Mystic on Linux | [Configure the Mystic menu and wrapper](docs/INSTALL-DOOR.md) |
+| MajorBBS v10 on Windows | [Install the matching module and companion](docs/INSTALL-MAJORBBS.md) |
 
-Switchboard (default), Corner Booth and Night Shift ANSI layouts; a stable input
-row and separate controls bar; room roster, unread PM views, profile editor and
-cards, public status/AFK, public catch-up/ghost mode, persistent room notices,
-room ownership/moderation, per-board defaults, canvas and play-point blackjack.
-Network roles and board keys are administered by the hub, not chosen by callers.
-Public-room moderation archives are optional and encrypted with a 24-hour limit;
-PMs and private/staff-room conversations are excluded.
+The current tested downloadable clients are [0.9.3-preview.3](https://github.com/Seaside-Cyber/eternal-link/releases/tag/v0.9.3-preview.3). Use the ZIP and checksum from that release. The live hub and browser client are updated separately. The Windows Mystic door has opened the lobby in the local lab console. Its remote caller test and public package are pending.
 
-Full feature support requires **Eternal Link hub 0.9.3-preview.3 from this source
-release**. The additive newline/JSON protocol keeps older authenticated clients
-usable, but earlier hubs are not certified for the complete UI/permissions in
-this release. MajorBBS DLL and companion must be installed as a matching pair.
-`/linkstatus` shows the running client version/build ID to verified Board Sysops
-or Network Staff. Missing metadata is Unknown. A BBS display name grants no role.
+## Caller and sysop guides
 
-Supported: Linux/POSIX Synchronet and Mystic with Python 3.10+, trusted DOOR.SYS
-and native standard I/O; licensed MajorBBS v10 Win32 x86 on Windows with .NET
-Framework 4.7.2+ and the x86 Visual C++ 2015-2022 runtime. Native Windows
-Synchronet and DOS/16-bit MajorBBS are not supported by these packages.
-Native v10.34 was tested on Windows Server 2019/2022; other builds need acceptance.
+- [Caller commands, color, and symbols](docs/CALLERS.md)
+- [Windows and Linux install FAQ](docs/INSTALL-FAQ.md)
+- [Link keys and replacement](docs/LINK-KEYS.md)
+- [Hub Master and network operations](docs/HUB-MASTER.md)
+- [Self-host an independent hub](docs/SELF-HOSTED-HUB.md)
+- [Upgrade and rollback](docs/UPGRADE-ROLLBACK.md)
+- [Release history and provenance](CHANGELOG.md)
 
-The original internal lab used real BBS menus on all three platforms, 80x25 ANSI
-and SyncTERM. Other terminal brands and payload-internal host status bars remain
-unverified. Use `/height 24`, ASCII borders or scrolling fallback where needed.
+Callers can use public or invite-only rooms, direct messages, classic ANSI layouts, and room actions. The hub master manages board keys and verifies board sysop roles. Public-room moderation archives are optional and retained for 24 hours when enabled. Private rooms and direct messages are excluded from that archive and the IRC relay.
 
-## Source checks
+## Development
 
-```
+Original source is MIT licensed. The test suite uses disposable local callers and toy board keys. Review [dependencies and third-party notices](THIRD-PARTY-NOTICES.md) before building native clients.
+
+```sh
+python3 -m pip install -r hub/requirements.txt pyte
 python3 -m unittest discover -s tests
 cc -std=c99 -Wall -Wextra -Werror -fsanitize=address,undefined \
   -I tests/majorbbs_stubs tests/test_majorbbs_lifecycle.c -o /tmp/elink-lifecycle
 /tmp/elink-lifecycle
 ```
 
-The C headers in `tests/majorbbs_stubs` are original callback test doubles, not
-a replacement for the external official SDK. Build instructions are in the
-MajorBBS installation guide. SDK files, host BBS software, runtime DLLs,
-credentials, local configuration, private transcripts and internal history are
-not distributed. Room themes, opt-in sound, radio controls, board-menu paging
-and Discord/Matrix bridges remain on the roadmap.
+The native test headers are callback doubles. Use the official SDK for a MajorBBS build. The [release guide](docs/RELEASE.md) covers reproducing the published ZIPs.

@@ -2,7 +2,7 @@
 import re
 from gathering import GatheringMixin
 
-BUILTINS=('lobby','retro','ansi','doors','irc')
+BUILTINS=('lobby','retro','ansi','doors','majormud','help','off-topic','irc')
 
 class RoomsMixin(GatheringMixin):
     def init_rooms(self):
@@ -27,7 +27,11 @@ class RoomsMixin(GatheringMixin):
 
     @property
     def public(self):
-        return BUILTINS+tuple(r[0] for r in self.stats.execute("SELECT room FROM room_policy WHERE owner<>'' AND access='public' ORDER BY room"))
+        builtins = tuple(room for room in BUILTINS if room not in self.private)
+        saved = tuple(row[0] for row in self.stats.execute(
+            "SELECT room FROM room_policy WHERE owner<>'' AND access='public' ORDER BY room")
+                      if row[0] not in builtins)
+        return builtins + saved
 
     def banned(self,caller,room):
         return self.stats.execute('SELECT 1 FROM room_acl WHERE room=? AND caller=? AND banned=1',(room,caller.id)).fetchone() is not None
@@ -59,22 +63,27 @@ class RoomsMixin(GatheringMixin):
     def rooms_menu(self,caller,arg):
         page=int(arg) if arg.isdigit() else 1
         visible=list(self.public)+(['staff'] if self.community.operator(caller,{}) else [])+[r for r,(_,m) in self.private.items() if caller.id in m and not self.banned(caller,r)]
-        visible=[r for r in visible if not self.banned(caller,r)]
+        visible=[r for r in visible if self.room_access(caller,r)]
         pages=max(1,(len(visible)+5)//6);page=min(max(1,page),pages)
         lines=['Public rooms and your invited rooms. Choose a number to join.'];choices=[]
         for i,name in enumerate(visible[(page-1)*6:page*6],1):
             count=sum(name in p.rooms for p in self.online.values())
             lines.append(f'{i}  #{name}  ({count} here)'+(' [invite-only]' if name in self.private else '')+(' +m' if name in self.community.quiet else ''))
             choices.append(dict(key=str(i),label='#'+name,command='/join '+name))
+        if not getattr(caller, "web_guest", False):
+            lines += ['', 'N New room (public or private)   O Current room controls',
+                      'Invitees can select an invited room here or use /join #NAME.']
         lines.append('Sysops: /gathering #ROOM board BOARD | /defaultroom #ROOM') if self.gathering_admin(caller) else None
-        choices += [dict(key='N',label='Create a persistent room',command='@create'),dict(key='O',label='Current room controls',command='/room')]
+        if not getattr(caller, "web_guest", False):
+            choices += [dict(key='N',label='Create a persistent room',command='@create'),dict(key='O',label='Current room controls',command='/room')]
         self.menu(caller,'Rooms','ROOM DIRECTORY',lines,choices,page,pages)
 
     def create_room(self,caller,arg):
         header,*fields=arg.split('|');parts=header.split()
-        if len(parts)!=2 or parts[0] not in {'public','invite'}:
+        if len(parts)!=2 or parts[0] not in {'public','private','invite'}:
             caller.send('Create: /create public|invite NAME | TOPIC | PINNED MEMO');return
         access,name=parts;name=name.lower().lstrip('#')
+        if access=='private':access='invite'
         owned=self.stats.execute("SELECT count(*) FROM room_policy WHERE owner=?",(caller.id,)).fetchone()[0]
         if not re.fullmatch('[a-z0-9-]{1,24}',name) or name in (*self.public,'staff') or name in self.private:
             caller.send('Choose an unused room name: 1-24 letters, numbers or hyphens.');return
@@ -158,6 +167,9 @@ class RoomsMixin(GatheringMixin):
             caller.send('Banned '+account+'.');return
         if error:caller.send(error);return
         if cmd=='/invite':
+            if getattr(peer, "web_guest", False):
+                caller.send("Invite-only rooms require a signed-in BBS account.")
+                return
             if self.banned(peer,room):caller.send('Caller is banned. Unban first.');return
             self.acl(room,peer.id,'invited',1)
             if room in self.private:self.private[room][1].add(peer.id)

@@ -8,24 +8,41 @@ import json
 from pathlib import Path
 import re
 import ssl
+import smtplib
 import sqlite3
 import sys
 import time
 
+from board_moderation import BoardModeration
 from community import Community, SPEECH, CALLER_ID
 from social import Social
 from lounge import LoungeMixin
 from blackjack import Blackjack
-from rooms import RoomsMixin
+from network_control import NETWORK, NetworkControl
+from relay_config import read as read_relay_config
+from rooms import BUILTINS, RoomsMixin
 import caller_help
-from board_keys import BoardKeysMixin
+from board_keys import BoardKeysMixin, GUEST_BOARD
+from enrollment import Enrollment, InvalidEnrollment, init_enrollment_tables
 from audit_archive import PublicArchive
 
-PUBLIC = ("lobby", "retro", "ansi", "doors", "irc")
+PUBLIC = BUILTINS
+GUEST_ROOMS = frozenset(PUBLIC) - {"irc"}
+GUEST_COMMANDS = {
+    "/rooms", "/join", "/switch", "/part", "/channels", "/who", "/here", "/help", "/format",
+    "/me", "/wave", "/cheer", "/coffee", "/highfive", "/toast", "/salute",
+}
 TRIVIA = (
     ("Which protocol traditionally uses TCP port 23?", "telnet"),
     ("What does BBS stand for?", "bulletin board system"),
     ("What command lists files in MS-DOS?", "dir"),
+    ("What three-letter extension commonly identifies an ANSI art file?", "ans"),
+    ("Which early PC graphics standard is abbreviated CGA?", "color graphics adapter"),
+    ("How many bits are in a byte?", "8"),
+    ("Which command changes directories in MS-DOS?", "cd"),
+    ("What word completes the door game title Legend of the Red ___?", "dragon"),
+    ("Which Unix command prints the current directory?", "pwd"),
+    ("Which three-letter protocol runs a secure remote shell?", "ssh"),
 )
 HELP = (
     "ANSI /settings: staged layout menu (S save / C cancel / R reset)",
@@ -78,9 +95,12 @@ class Hub(LoungeMixin,RoomsMixin,BoardKeysMixin):
     def __init__(self, boards, stats_db=":memory:", profiles=None, audit=None):
         self.started = time.monotonic()
         self.boards = dict(boards)
+        self.web_guest_secret = ""
         self.audit = audit
         self.online = {}
         self.relay_status = None
+        self.relay_routes_file = None
+        self.relay_routes = {}
         self.staff_events = deque(maxlen=12)
         self.muted = set()
         self.profiles = profiles or {}
@@ -99,6 +119,7 @@ class Hub(LoungeMixin,RoomsMixin,BoardKeysMixin):
         self.stats.executescript("""CREATE TABLE IF NOT EXISTS day_totals(day TEXT, board TEXT, sessions INTEGER DEFAULT 0, messages INTEGER DEFAULT 0, actions INTEGER DEFAULT 0, PRIMARY KEY(day,board));
             CREATE TABLE IF NOT EXISTS day_caller(day TEXT, caller TEXT, PRIMARY KEY(day,caller));""")
         self.community = Community(self.stats)
+        self.board_moderation = BoardModeration(self)
         self.social = Social(self.stats)
         self.blackjack = Blackjack(self.stats, self.room_send)
         self.stats.execute("""CREATE TABLE IF NOT EXISTS web_invite (
@@ -109,6 +130,8 @@ class Hub(LoungeMixin,RoomsMixin,BoardKeysMixin):
             CREATE TABLE IF NOT EXISTS caller_preference(caller TEXT PRIMARY KEY, layout TEXT);
             CREATE TABLE IF NOT EXISTS room_note(room TEXT PRIMARY KEY, topic TEXT DEFAULT '', memo TEXT DEFAULT '');
         """)
+        init_enrollment_tables(self.stats)
+        self.network_control = NetworkControl(self)
         self.init_lounge()
         self.private = {}
         self.init_rooms()
@@ -116,6 +139,8 @@ class Hub(LoungeMixin,RoomsMixin,BoardKeysMixin):
         self.question = 0
 
     def count(self, caller, event):
+        if getattr(caller, "web_guest", False):
+            return
         board = caller.id.split("/", 1)[0]
         statement = {
             "session": "UPDATE totals SET sessions=sessions+1 WHERE board=?",
@@ -153,7 +178,10 @@ class Hub(LoungeMixin,RoomsMixin,BoardKeysMixin):
     def admin(self, text):
         command, _, target = text.partition(" ")
         target = target.strip().lower()
-        if command in {"board-keys","board-add","board-rotate","board-revoke"}:return self.board_key_admin(command,target)
+        if command in {"pause-link", "resume-link"}:
+            return self.network_control.command(command, target)
+        if command in {"board-keys","board-add","board-rotate","board-revoke"}:
+            return self.board_key_admin(command,target)
         if command=="audit":return self.audit.read(int(target) if target.isdigit() and 1<=int(target)<=100000 else 1) if self.audit else "Public archive disabled."
         if command=="reports":return "\n".join(f"{seq}: {caller} reports {peer}: {reason}" for seq,caller,peer,reason in self.stats.execute("SELECT seq,caller,target,reason FROM harassment_report ORDER BY seq DESC LIMIT 12")) or "No reports."
         if command == "relay-status" and target in {"up", "down"}:
@@ -161,9 +189,12 @@ class Hub(LoungeMixin,RoomsMixin,BoardKeysMixin):
                 self.relay_status = target
                 stamp = time.strftime("%H:%M UTC", time.gmtime())
                 status = "connected" if target == "up" else "disconnected"
-                event = f"[STAFF {stamp}] IRC relay {status}: #irc <-> #eternallink."
+                route = self.relay_routes.get("irc")
+                destination = route.channel if route else "#eternallink"
+                event = f"[STAFF {stamp}] IRC relay {status}: #irc <-> {destination}."
                 self.staff_events.append(event)
                 self.room_send("staff", event)
+                self.network_control.record("eternal-irc", "relay", f"Upstream IRC {status}")
             return "OK"
         if command in {"mod", "unmod"}:
             result = self.community.grant(command, target, self.boards)
@@ -180,11 +211,7 @@ class Hub(LoungeMixin,RoomsMixin,BoardKeysMixin):
             if (not CALLER_ID.fullmatch(target) or target.split("/")[0] not in self.boards
                     or not self.stats.execute("SELECT 1 FROM caller_profile WHERE id=?", (target,)).fetchone()):
                 return "Choose an existing registered board/account ID."
-            code = secrets.token_urlsafe(32)
-            with self.stats:
-                self.stats.execute("DELETE FROM web_invite WHERE expires<=? OR caller=?", (int(time.time()),target))
-                self.stats.execute("INSERT INTO web_invite VALUES(?,?,?)",
-                    (hashlib.sha256(code.encode()).hexdigest(),target,int(time.time())+300))
+            code = self.issue_web_code(target)
             return f"Single-use web sign-in code for {target} (expires in 5 minutes): {code}"
         if command == "board-role":
             return self.community.board_grant(target, self.boards)
@@ -209,14 +236,73 @@ class Hub(LoungeMixin,RoomsMixin,BoardKeysMixin):
             self.muted.add(target)
             peer.send("A network sysop muted your chat.")
             return f"Muted {target} until unmuted or the hub restarts."
+        peer.disconnect_reason = "Disconnected by Hub Master"
         peer.send("A network sysop ended your session.")
         peer.writer.close()
         return f"Disconnected {target}."
 
+    def issue_web_code(self, caller_id):
+        code = secrets.token_urlsafe(32)
+        now = int(time.time())
+        with self.stats:
+            self.stats.execute("DELETE FROM web_invite WHERE expires<=? OR caller=?", (now, caller_id))
+            self.stats.execute("INSERT INTO web_invite VALUES(?,?,?)",
+                               (hashlib.sha256(code.encode("ascii")).hexdigest(), caller_id, now + 300))
+        return code
+
+    async def enrollment_mail(self, message):
+        if message is None:
+            return True
+        def send():
+            with smtplib.SMTP("127.0.0.1", 25, timeout=5) as relay:
+                relay.send_message(message, from_addr=self.enrollment.sender, to_addrs=[str(message["To"])])
+
+        try:
+            await asyncio.wait_for(asyncio.to_thread(send), 10)
+            return True
+        except (OSError, smtplib.SMTPException, asyncio.TimeoutError):
+            return False
+
+    async def enrollment_connect(self, reader, writer):
+        try:
+            raw = await asyncio.wait_for(reader.readline(), 5)
+            response, mail = self.enrollment.dispatch(json.loads(raw))
+            if not await self.enrollment_mail(mail):
+                response = {"ok": False, "temporary": True}
+            writer.write(json.dumps(response).encode("ascii") + b"\n")
+            await asyncio.wait_for(writer.drain(), 5)
+        except InvalidEnrollment as exc:
+            writer.write(json.dumps({"ok": False, "error": str(exc)}).encode("ascii") + b"\n")
+        except (OSError, ValueError, asyncio.TimeoutError):
+            pass
+        finally:
+            writer.close()
+
+    async def enrollment_admin(self, command, target):
+        enrollment = getattr(self, "enrollment", None)
+        if enrollment is None:
+            return "Enrollment is disabled."
+        if command == "enrollment-queue":
+            return enrollment.queue()
+        if command == "enrollment-reject":
+            return enrollment.reject(target)
+        try:
+            board, mail = enrollment.issue(command, target)
+        except InvalidEnrollment as exc:
+            return str(exc)
+        if await self.enrollment_mail(mail):
+            return f"Key issued for {board}. The retrieval email was queued."
+        return f"Key issued for {board}, but email failed. Retry enrollment-rotate after fixing mail."
+
     async def admin_connect(self, reader, writer):
         try:
             command = await asyncio.wait_for(reader.readline(), 5)
-            result = self.admin(command.decode("ascii", "replace").strip())
+            text = command.decode("ascii", "replace").strip()
+            operation, _, target = text.partition(" ")
+            if operation in {"enrollment-queue", "enrollment-approve", "enrollment-reject", "enrollment-rotate"}:
+                result = await self.enrollment_admin(operation, target.strip())
+            else:
+                result = self.admin(text)
             writer.write(result.encode("ascii") + b"\n")
             await writer.drain()
         except (OSError, ValueError, asyncio.TimeoutError):
@@ -235,14 +321,26 @@ class Hub(LoungeMixin,RoomsMixin,BoardKeysMixin):
         if room in self.private and self.private[room][0]==caller.id:return True
         return self.stats.execute('SELECT 1 FROM room_acl WHERE room=? AND caller=? AND operator=1 AND banned=0',(room,caller.id)).fetchone() is not None
 
+    def public_board_identity(self, board):
+        profile = self.profiles.get(board, {})
+        enrollment = None
+        if getattr(self, "enrollment", None) and (not profile.get("name") or not profile.get("platform")):
+            enrollment = self.stats.execute(
+                "SELECT name,platform FROM enrollment WHERE board=? AND verified IS NOT NULL AND rejected IS NULL",
+                (board,)).fetchone()
+        board_name = profile.get("name") or (enrollment[0] if enrollment else "")
+        platform = profile.get("platform") or (enrollment[1] if enrollment else "")
+        return {"board": board, "board_name": re.sub(r"[^ -~]", "", str(board_name))[:42],
+                "platform": re.sub(r"[^ -~]", "", str(platform))[:24]}
+
     def room_info(self):
+        identities = {}
         for viewer in self.online.values():
             if not viewer.ui:
                 continue
             self.self_presence(viewer)
             note=self.stats.execute("SELECT topic,memo FROM room_note WHERE room=?",(viewer.room,)).fetchone() or ('','')
-            members=[dict(name=p.name,id=p.id,board=p.id.split('/')[0],
-                          platform=str(self.profiles.get(p.id.split('/')[0],{}).get('platform',''))[:18],
+            members=[dict(name=p.name,id=p.id,
                           away=p.away is not None,ghost=False,
                           role='@' if self.room_operator(p,viewer.room) else '+' if p.id in self.community.voice.get(viewer.room,()) else '~' if p.away else '')
                      for p in self.online.values() if viewer.room in p.rooms]
@@ -250,17 +348,29 @@ class Hub(LoungeMixin,RoomsMixin,BoardKeysMixin):
                 for account,handle in self.stats.execute('''SELECT ghost.caller,caller_profile.handle FROM ghost
                     JOIN caller_profile ON caller_profile.id=ghost.caller WHERE ghost.room=? AND ghost.presence_until>unixepoch() ORDER BY ghost.caller''',(viewer.room,)):
                     if account not in self.online:
-                        board=account.split('/')[0]
-                        members.append(dict(name=handle,id=account,board=board,platform=str(self.profiles.get(board,{}).get('platform',''))[:18],role='',ghost=True,away=False))
+                        members.append(dict(name=handle,id=account,role='',ghost=True,away=False))
             policy=self.stats.execute('SELECT owner FROM room_policy WHERE room=?',(viewer.room,)).fetchone()
             owner=policy[0] if policy else self.private.get(viewer.room,('',()))[0]
             operators=[r[0] for r in self.stats.execute('SELECT caller FROM room_acl WHERE room=? AND operator=1 AND banned=0 ORDER BY caller LIMIT 4',(viewer.room,))]
-            self.ui_send(viewer,type='room',public=viewer.room in self.public,room='#'+viewer.room,topic=note[0],memo=note[1],members=members[:24],count=len(members),operator=self.room_operator(viewer,viewer.room),moderated=viewer.room in self.community.quiet,owner=owner,operators=operators,you_owner=owner==viewer.id)
+            moderates = self.board_sysop(viewer) or self.board_moderation.moderator(viewer.id)
+            for member in members[:24]:
+                board = member['id'].split('/')[0]
+                if board not in identities:
+                    identities[board] = self.public_board_identity(board)
+                member.update(identities[board])
+                if moderates and not member['ghost']:
+                    controls = self.board_moderation.controls(viewer, member['id'])
+                    if controls:
+                        member['board_controls'] = controls
+            route = self.relay_routes.get(viewer.room)
+            self.ui_send(viewer,type='room',irc_channel=route.channel if route else '',public=viewer.room in self.public,room='#'+viewer.room,topic=note[0],memo=note[1],members=members[:24],count=len(members),operator=self.room_operator(viewer,viewer.room),moderated=viewer.room in self.community.quiet,owner=owner,operators=operators,you_owner=owner==viewer.id)
 
     def preference(self,caller,arg=''):
         self.appearance(caller,arg)
 
     def room_access(self, caller, room):
+        if getattr(caller, "web_guest", False) and (room not in GUEST_ROOMS or room in self.private):
+            return False
         return not self.banned(caller,room) and (room in self.public or (room == "staff" and self.community.operator(caller,{}))
                 or (room in self.private and caller.id in self.private[room][1]))
 
@@ -271,6 +381,33 @@ class Hub(LoungeMixin,RoomsMixin,BoardKeysMixin):
 
     def channel_state(self, caller):
         caller.send(f"CHANNELS | focus #{caller.room} | " + " ".join("#"+room for room in sorted(caller.rooms)))
+
+    def irc_notice(self, caller, room):
+        route = self.relay_routes.get(room)
+        if route:
+            caller.send(f"Public relay: messages in #{room} also go to IRC {route.channel} on {route.host} when connected.")
+        elif not self.relay_routes_file and room == "irc":
+            caller.send("Public relay: ordinary messages in this room go to IRC #eternallink.")
+
+    def refresh_irc_routes(self):
+        if not self.relay_routes_file:
+            return
+        try:
+            enabled, routes = read_relay_config(self.relay_routes_file)
+            changed = {route.room: route for route in routes if enabled and route.room in self.public}
+        except (OSError, ValueError, KeyError, TypeError):
+            changed = {}
+        previous = self.relay_routes
+        if previous != changed:
+            self.relay_routes = changed
+            for peer in self.online.values():
+                for room in peer.rooms:
+                    if previous.get(room) != changed.get(room):
+                        if room in changed:
+                            self.irc_notice(peer, room)
+                        else:
+                            peer.send(f"IRC relay disabled for #{room}.")
+            self.room_info()
 
     def move(self, caller, room):
         entered=caller.room != room or room not in caller.rooms
@@ -283,8 +420,7 @@ class Hub(LoungeMixin,RoomsMixin,BoardKeysMixin):
         if not joined:
             self.room_send(room, f"* {caller.name} joined #{room}.")
         if not getattr(caller,"scan_ui",False):caller.send(f"Room: #{room}")
-        if room == "irc":
-            caller.send("Public relay: ordinary messages in this room go to IRC #eternallink.")
+        self.irc_notice(caller, room)
         if room == "staff":
             for event in self.staff_events:
                 caller.send(event)
@@ -363,6 +499,9 @@ class Hub(LoungeMixin,RoomsMixin,BoardKeysMixin):
         cmd, _, arg = text.partition(" ")
         arg = arg.strip()
         room = caller.room
+        if getattr(caller, "web_guest", False) and cmd.startswith("/") and cmd not in GUEST_COMMANDS:
+            caller.send("Sign in with your BBS account to use that command.")
+            return
         if not text or cmd == "/here":
             self.roster(caller, arg)
             return
@@ -371,11 +510,27 @@ class Hub(LoungeMixin,RoomsMixin,BoardKeysMixin):
             if not (self.room_operator(caller,room) or caller.id in self.community.voice.get(room,())):
                 caller.send("Room is moderated (+m). An operator can grant voice.")
                 return
-        if caller.id in self.muted and cmd not in {"/help", "/rooms", "/who", "/boards", "/stats", "/join", "/score", "/mentions", "/profile", "/afk", "/back", "/catchup", "/ghost", "/status", "/look", "/users", "/find", "/switch", "/part", "/channels", "/settings", "/memo", "/topic", "/linkstatus", "/report", "/ignore", "/unignore", "/pmfind", "/pmopen", "/room", "/ops"}:
+        if (caller.id in self.muted or self.board_moderation.muted(caller.id)) and cmd not in {"/help", "/fun", "/rooms", "/who", "/boards", "/stats", "/join", "/score", "/mentions", "/profile", "/afk", "/back", "/catchup", "/ghost", "/status", "/look", "/users", "/find", "/switch", "/part", "/channels", "/settings", "/memo", "/topic", "/linkstatus", "/report", "/ignore", "/unignore", "/pmfind", "/pmopen", "/room", "/ops", "/web"}:
             caller.send("Your chat is muted.")
             return
-        if cmd == "/linkstatus":
+        if cmd == "/format":
+            caller.send("Color: {cyan}Hello{reset} | red green yellow blue magenta cyan white")
+            caller.send("Symbols: :smile: :heart: :star: :music: :check: :block: :shade: :spark:")
+        elif cmd in BoardModeration.commands:
+            self.board_moderation.command(caller, cmd, arg)
+        elif cmd == "/linkstatus":
             self.link_status(caller,arg)
+        elif cmd == "/web":
+            if getattr(caller, "web_login", False) or not caller.ui:
+                caller.send("Get a browser code from Eternal Link in your BBS door.")
+                return
+            if time.monotonic() - getattr(caller, "last_web_code", -60) < 15:
+                caller.send("Wait a few seconds before requesting another browser code.")
+                return
+            caller.last_web_code = time.monotonic()
+            caller.send("WEB CHAT | Copy this one-time code. It expires in 5 minutes.")
+            caller.send(self.issue_web_code(caller.id))
+            caller.send("Type /quit, then paste the code at link.eternalbbs.com/chat/")
         elif cmd == "/settings":
             self.preference(caller,arg)
         elif cmd in {"/topic","/memo"}:
@@ -436,8 +591,10 @@ class Hub(LoungeMixin,RoomsMixin,BoardKeysMixin):
                         if peer.room == room:
                             self.social.canvas(peer, "", False)
             elif action := self.social.action(caller, arg, operator, self.online):
+                everyone, target, addressed = action
                 self.count(caller, "action")
-                self.deliver_chat(room, "* " + action,caller)
+                self.deliver_chat(room, "* " + everyone, caller,
+                                  recipient=target, addressed="* " + addressed)
         elif cmd == "/mentions":
             self.community.inbox(caller, arg.lower())
         elif cmd == "/profile":
@@ -453,8 +610,8 @@ class Hub(LoungeMixin,RoomsMixin,BoardKeysMixin):
         elif cmd in {"/boards", "/stats"}:
             for line in self.board_lines(cmd == "/stats"):
                 caller.send(line)
-        elif cmd == "/help":
-            caller_help.show(self,caller,arg)
+        elif cmd in {"/help", "/fun"}:
+            caller_help.show(self, caller, "7" if cmd == "/fun" else arg)
         elif cmd=='/who' and getattr(caller,'lounge_ui',False) and (not arg or arg.isdigit() or re.fullmatch(r'--page [1-9][0-9]{0,5}',arg)):
             self.lounge_roster(caller,'all '+arg.removeprefix('--page '))
         elif cmd in {"/who", "/users", "/find"}:
@@ -517,17 +674,25 @@ class Hub(LoungeMixin,RoomsMixin,BoardKeysMixin):
         elif cmd == "/me" and arg:
             self.count(caller, "action")
             self.deliver_chat(room, f"* {caller.name} {arg}",caller)
-        elif cmd in {"/hug","/highfive","/wave","/cheer","/coffee"}:
+        elif cmd in {"/hug","/highfive","/wave","/cheer","/coffee","/salute","/toast"}:
             target=None
             if arg:
                 target,error=self.resolve_online(caller,arg,room)
                 if error:caller.send(error);return
-            verbs={"/hug":('hugs '+target.name+'.' if target else 'offers a hug.'),
-                   "/highfive":('high-fives '+target.name+'.' if target else 'offers a high-five.'),
-                   "/wave":('waves to '+target.name+'.' if target else 'waves hello.'),
-                   "/cheer":('cheers for '+target.name+'.' if target else 'cheers!'),
-                   "/coffee":('hands '+target.name+' a cup of coffee.' if target else 'pours coffee.')}
-            self.count(caller,"action");self.deliver_chat(room,'* '+caller.name+' '+verbs[cmd],caller)
+            verbs = {
+                "/hug": ("offers a hug.", "hugs {name}.", "gives you a hug."),
+                "/highfive": ("offers a high-five.", "high-fives {name}.", "gives you a high-five."),
+                "/wave": ("waves hello.", "waves to {name}.", "is waving to you."),
+                "/cheer": ("cheers!", "cheers for {name}.", "cheers for you."),
+                "/coffee": ("pours coffee.", "hands {name} a cup of coffee.", "hands you a cup of coffee."),
+                "/salute": ("salutes the room.", "salutes {name}.", "salutes you."),
+                "/toast": ("raises a glass to the room.", "raises a glass to {name}.", "raises a glass to you."),
+            }
+            general, named, personal = verbs[cmd]
+            line = named.format(name=target.name) if target else general
+            self.count(caller, "action")
+            self.deliver_chat(room, f"* {caller.name} {line}", caller,
+                              recipient=target, addressed=f"* {caller.name} {personal}")
         elif cmd.startswith("/"):
             caller.send("Unknown or incomplete command. Type /help.")
         elif text:
@@ -538,7 +703,7 @@ class Hub(LoungeMixin,RoomsMixin,BoardKeysMixin):
     def private_message(self,caller,cmd,arg):
         if cmd=='/pmfind':
             query,page=self.community.page_args(arg) or ('',1)
-            matches=[p for p in sorted(self.online.values(),key=lambda p:p.id) if p!=caller and
+            matches=[p for p in sorted(self.online.values(),key=lambda p:p.id) if p!=caller and not getattr(p,'web_guest',False) and
                      (query.casefold() in p.name.casefold() or query.casefold() in p.id) and
                      not self.ignored(p.id,caller.id) and not self.ignored(caller.id,p.id)]
             self.ui_send(caller,type='pm_candidates',query=query,page=page,pages=max(1,(len(matches)+5)//6),
@@ -549,7 +714,7 @@ class Hub(LoungeMixin,RoomsMixin,BoardKeysMixin):
             return
         query,_,message=arg.partition(' ') if cmd=='/pm' else (arg,'','')
         peer,error=self.resolve_online(caller,query)
-        if peer and (self.ignored(peer.id,caller.id) or self.ignored(caller.id,peer.id)):
+        if peer and (getattr(peer, "web_guest", False) or self.ignored(peer.id,caller.id) or self.ignored(caller.id,peer.id)):
             peer=None;error='Caller unavailable for private messages.'
         if error:
             self.ui_send(caller,type='pm_error',query=query,error=error);caller.send(error);return
@@ -562,14 +727,15 @@ class Hub(LoungeMixin,RoomsMixin,BoardKeysMixin):
         if caller.ui:self.ui_send(caller,type='pm',peer=peer.id,name=peer.name,text=message,direction='out')
         else:caller.send(f'[PM to {peer.name}] {message}')
 
-    def deliver_chat(self, room, line, sender=None):
+    def deliver_chat(self, room, line, sender=None, *, recipient=None, addressed=None):
         if room in self.public:
             self.social.record(room,line,sender.id if sender else '')
             if self.audit:self.audit.record(room,sender.id if sender else '',line)
         delivered=set()
         for viewer in self.online.values():
             if room in viewer.rooms and self.room_access(viewer,room) and (not sender or not self.ignored(viewer.id,sender.id)):
-                viewer.send(line if viewer.room==room else f'[ROOM #{room}] {line}')
+                message = addressed if viewer is recipient and addressed else line
+                viewer.send(message if viewer.room == room else f'[ROOM #{room}] {message}')
                 delivered.add(viewer.id)
         return delivered
 
@@ -601,42 +767,77 @@ class Hub(LoungeMixin,RoomsMixin,BoardKeysMixin):
 
     async def connect(self, reader, writer):
         caller = None
+        board = ""
+        outcome = "Connection closed"
         try:
-            hello = json.loads(await asyncio.wait_for(reader.readline(), 8))
-            if not isinstance(hello, dict):
+            raw_hello = await asyncio.wait_for(reader.readline(), 8)
+            if not raw_hello:
                 return
-            web_login="web_code" in hello
-            if web_login:
+            hello = json.loads(raw_hello)
+            if not isinstance(hello, dict):
+                self.network_control.record("", "rejected", "Handshake was not a JSON object")
+                return
+            web_guest = "web_guest" in hello
+            web_login = "web_code" in hello
+            if web_guest:
+                proof = hello.get("web_guest")
+                if (not self.web_guest_secret or not isinstance(proof, str) or not proof.isascii()
+                        or not hmac.compare_digest(proof, self.web_guest_secret)):
+                    self.network_control.record(GUEST_BOARD, "rejected", "Browser guest authentication failed")
+                    writer.write(b"Web sign-in failed.\n")
+                    await writer.drain()
+                    return
+                board, uid = GUEST_BOARD, "guest-" + secrets.token_hex(8)
+                alias, token = "Guest-" + uid[-8:].upper(), ""
+            elif web_login:
                 code = hello.get("web_code")
                 if not isinstance(code,str) or not re.fullmatch(r"[A-Za-z0-9_-]{43}",code):
+                    self.network_control.record("", "rejected", "Invalid browser sign-in code format")
                     writer.write(b"Web sign-in failed.\n")
                     await writer.drain()
                     return
                 digest = hashlib.sha256(code.encode()).hexdigest()
-                with self.stats:
-                    entry = self.stats.execute("SELECT caller FROM web_invite WHERE digest=? AND expires>?",
-                                               (digest,int(time.time()))).fetchone()
-                    self.stats.execute("DELETE FROM web_invite WHERE digest=? OR expires<=?", (digest,int(time.time())))
+                now = int(time.time())
+                entry = self.stats.execute("SELECT caller FROM web_invite WHERE digest=? AND expires>?",
+                                           (digest, now)).fetchone()
                 if not entry or not self.board_enabled(entry[0].split("/")[0]):
+                    self.network_control.record(entry[0].split("/")[0] if entry else "", "rejected",
+                                                "Browser code expired, used, or board access revoked")
                     writer.write(b"Web sign-in failed.\n")
                     await writer.drain()
                     return
                 board,uid = entry[0].split("/")
                 handle = self.stats.execute("SELECT handle FROM caller_profile WHERE id=?", (entry[0],)).fetchone()
                 if not handle:
+                    self.network_control.record(board, "rejected", "Browser caller record unavailable")
                     return
                 alias,token = handle[0][:-(len(board)+1)],self.boards[board]
             else:
                 board, token, uid, alias = (hello.get(k) for k in ("board", "token", "user", "alias"))
             if not all(isinstance(value, str) for value in (board, token, uid, alias)):
+                self.network_control.record(board, "rejected", "Missing handshake fields")
                 return
-            if ((not self.board_enabled(board) if web_login else not self.authenticate_board(board,token))
-                    or not re.fullmatch("[a-z0-9_-]{1,24}", uid)):
+            if not re.fullmatch(r"[a-z0-9_-]{1,24}", uid):
+                self.network_control.record(board, "rejected", "Invalid caller identifier")
+                writer.write(b"Board authentication failed.\n")
+                await writer.drain()
+                return
+            if not web_guest and (not self.board_enabled(board) if web_login else not self.authenticate_board(board, token)):
+                detail = "Unknown board" if board not in self.boards else (
+                    "Board key revoked" if not self.board_enabled(board) else "Board key did not match")
+                self.network_control.record(board, "rejected", detail)
                 writer.write(b"Board authentication failed.\n")
                 await writer.drain()
                 return
             key = f"{board}/{uid}"
-            if not web_login and hello.get('presence_action') in {'touch','end'}:
+            blocked = self.network_control.blocked(board)
+            if blocked:
+                detail = "Network paused" if blocked == NETWORK else "Board paused"
+                self.network_control.record(board, "rejected", detail)
+                writer.write((detail + ". Please try again later.\n").encode("ascii"))
+                await writer.drain()
+                return
+            if not web_login and not web_guest and hello.get('presence_action') in {'touch','end'}:
                 if key not in self.online:
                     with self.stats:
                         if hello['presence_action']=='end':self.stats.execute('UPDATE ghost SET presence_until=0 WHERE caller=?',(key,))
@@ -644,11 +845,17 @@ class Hub(LoungeMixin,RoomsMixin,BoardKeysMixin):
                     if hello['presence_action']=='end':self.room_info()
                 writer.write(b'Presence updated.\n');await writer.drain();return
             if key in self.online or len(self.online) >= 256:
+                self.network_control.record(board, "rejected", "Caller already online" if key in self.online else "Hub capacity reached")
                 writer.write(b"Already online or hub full.\n")
                 await writer.drain()
                 return
+            if web_login and not web_guest:
+                with self.stats:
+                    self.stats.execute("DELETE FROM web_invite WHERE digest=? OR expires<=?", (digest, now))
             alias = re.sub(r"[^ -~]", "", alias).strip()[:24] or uid
             caller = Caller(key, f"{alias}@{board}", writer)
+            caller.web_login = web_login or web_guest
+            caller.web_guest = web_guest
             caller.ui = hello.get("terminal_ui") is True
             caller.menus = caller.ui and hello.get("caller_menus") is True
             caller.scan_ui = caller.menus and hello.get("scan_ui") is True
@@ -657,16 +864,23 @@ class Hub(LoungeMixin,RoomsMixin,BoardKeysMixin):
             for field,pattern in (('client_type',r'[A-Za-z0-9 .-]{1,32}'),('client_version',r'[A-Za-z0-9._-]{1,24}'),('client_build',r'[A-Za-z0-9._-]{1,24}')):
                 value=hello.get(field)
                 setattr(caller,field,value if isinstance(value,str) and re.fullmatch(pattern,value) else '')
-            self.community.remember(caller)
+            if not web_guest:
+                self.community.remember(caller)
             self.online[key] = caller
+            transport = "Browser guest" if web_guest else "Browser sign-in" if web_login else "BBS or relay client"
+            version = " ".join(value for value in (caller.client_type, caller.client_version, caller.client_build) if value)
+            caller.link_session_id = self.network_control.connected(board, transport + (f" ({version})" if version else ""))
             self.count(caller, "session")
             caller.send("ETERNAL LINK | Network lobby | /help for commands")
+            if caller.web_login:
+                self.ui_send(caller, type="identity", id=caller.id, name=caller.name, guest=web_guest,
+                             **self.public_board_identity(board))
             if self.audit:caller.send("Public-room conversations: encrypted 24-hour moderation archive. PMs/private rooms excluded.")
             unread = self.stats.execute("SELECT count(*) FROM mention WHERE recipient=? AND seen=0", (key,)).fetchone()[0]
             if unread:
                 caller.send(f"[MENTION] {unread} unread. Use /mentions.")
             parked = self.social.resume(caller,self.public)
-            entry=self.initial_room(caller,parked)
+            entry = "lobby" if web_guest else self.initial_room(caller, parked)
             caller.room=entry
             if not parked:caller.rooms={entry}
             else:caller.rooms.add(entry)
@@ -680,6 +894,7 @@ class Hub(LoungeMixin,RoomsMixin,BoardKeysMixin):
                 self.social.history(caller, after=parked[1], limit=50)
             self.room_send(caller.room, f"* {caller.name} joined #{caller.room}.")
             self.channel_state(caller)
+            self.irc_notice(caller, caller.room)
             self.entry_notice(caller)
             caller.send(f"TYPE | #{caller.room} | Message or /command. Enter for roster.")
             self.social.canvas(caller, "", False)
@@ -692,6 +907,7 @@ class Hub(LoungeMixin,RoomsMixin,BoardKeysMixin):
                     line='/notice set '+notice_text(raw[12:].decode('utf-8','replace'))
                 else:line = re.sub(rb"[^ -~]", b"", raw).decode("ascii").strip()[:300]
                 if line == "/quit":
+                    outcome = "Caller quit"
                     break
                 now = time.monotonic()
                 while caller.recent and now - caller.recent[0] >= 5:
@@ -703,11 +919,17 @@ class Hub(LoungeMixin,RoomsMixin,BoardKeysMixin):
                     self.command(caller, line)
                 await asyncio.wait_for(writer.drain(), 5)
                 if caller.parked or writer.is_closing():
+                    outcome = "Ghost mode" if caller.parked else "Session closed"
                     break
-        except (ValueError, OSError, asyncio.TimeoutError):
-            pass
+        except (ValueError, OSError, asyncio.TimeoutError) as error:
+            outcome = ("Connection timed out" if isinstance(error, asyncio.TimeoutError)
+                       else "Invalid handshake or oversized line" if isinstance(error, ValueError)
+                       else f"Transport error ({type(error).__name__})")
+            self.network_control.record(board, "error", outcome)
         finally:
-            if caller:
+            if caller and self.online.get(caller.id) is caller:
+                self.network_control.record(board, "disconnected", getattr(caller, "disconnect_reason", outcome),
+                                            getattr(caller, "link_session_id", None))
                 self.disconnect(caller)
             writer.close()
 
@@ -727,10 +949,21 @@ async def run(config):
         raise ValueError("TLS required for non-loopback listeners.")
     archive=PublicArchive(config["audit_db"],config["audit_key"]) if config.get("audit_db") and config.get("audit_key") else None
     hub = Hub(boards, config.get("stats_db", "eternal-link-stats.sqlite3"), config.get("profiles"),archive)
+    hub.relay_routes_file = config.get("relay_routes_file")
+    hub.refresh_irc_routes()
+    if path := config.get("web_guest_secret_file"):
+        secret_file = Path(path)
+        if secret_file.stat().st_mode & 0o077 or GUEST_BOARD in hub.boards:
+            raise ValueError("Guest admission requires a private secret and an unused Web Guest ID.")
+        hub.web_guest_secret = secret_file.read_text(encoding="ascii").strip()
+        if not re.fullmatch(r"[a-f0-9]{64}", hub.web_guest_secret):
+            raise ValueError("Invalid guest admission configuration.")
     async def expire_archive():
         last_purge=0
         while True:
             hub.expire_presence()
+            hub.refresh_irc_routes()
+            hub.network_control.expire()
             if archive and time.monotonic()-last_purge>=60:archive.purge();last_purge=time.monotonic()
             await asyncio.sleep(1)
     expiry=asyncio.create_task(expire_archive())
@@ -747,11 +980,30 @@ async def run(config):
             socket_path.unlink()
         admin_server = await asyncio.start_unix_server(hub.admin_connect, path=admin_socket, limit=256)
         socket_path.chmod(0o600)
+    enrollment_server = None
+    if options := config.get("enrollment"):
+        if not admin_socket:
+            raise ValueError("Enrollment requires private hub administration.")
+        secret_path = Path(options["secret_file"])
+        if secret_path.stat().st_mode & 0o077:
+            raise ValueError("The enrollment secret must be private (mode 0600).")
+        hub.enrollment = Enrollment(hub, secret_path.read_bytes(), options["origin"],
+                                    options["hostname"], options["port"], options["sender"])
+        enrollment_path = socket_path.with_name("enrollment.sock")
+        if enrollment_path.is_socket():
+            enrollment_path.unlink()
+        enrollment_server = await asyncio.start_unix_server(
+            hub.enrollment_connect, path=enrollment_path, limit=4096)
+        enrollment_path.chmod(0o600)
     async with server:
         print(f"Listening on {server.sockets[0].getsockname()}", flush=True)
         try:
             await server.serve_forever()
         finally:
+            if enrollment_server:
+                enrollment_server.close()
+                await enrollment_server.wait_closed()
+                enrollment_path.unlink(missing_ok=True)
             if admin_server:
                 admin_server.close()
                 await admin_server.wait_closed()

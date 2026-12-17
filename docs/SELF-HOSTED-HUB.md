@@ -4,7 +4,7 @@ This is separate from joining the existing Eternal Link network. Existing-networ
 sysops need a board ID/key and a client only; see LINK-KEYS.md.
 
 Use Python 3.10+ on Linux, a dedicated unprivileged service account and persistent
-private storage. Full release compatibility is hub 0.9.3-preview.3 from this source.
+private storage. Current hub source accepts the published 0.9.3-preview.3 clients.
 Copy hub/ into a versioned directory. Copy hub.example.json to private storage,
 replace placeholders with unique cryptographically random bootstrap tokens
 (at least 32 ASCII characters), and keep the file 0600. Never reuse a board key.
@@ -40,3 +40,11 @@ commands. Copy irc.example.json privately and issue its unique board key first.
 
 Back up application state without embedding real keys in support records. Keep
 software rollback separate from credential rotation and archive retention.
+
+## Operator console and browser gateway
+
+Run `python3 hub/admin_web.py --help` for the Hub Master arguments. Point it at the private admin socket, the hub database, a separate writable operator database, and a 0600 password file owned by the service account. Use the [Hub Master guide](HUB-MASTER.md) for pause controls, connection logs, and moderation.
+
+The browser gateway serves the chat page, its manifest, and the service worker. Publish it through an HTTPS reverse proxy. Set `--origin` to the browser's HTTPS origin and `--mount /chat/` if it is served there. Use `--announcement-file` to point at the portal's `chat-announcement.txt` beside the operator database if you use a custom directory. Share read access only with the gateway service account.
+
+To manage IRC routes from Hub Master, create a private `irc-relay.json` beside the operator database. Add its path as `relay_routes_file` in the hub configuration and `managed_file` in the relay configuration. A newly seeded file can contain `{"enabled": false, "routes": []}`. The service account needs read access, and the portal needs write access to the file's directory. Keep the IRC board key in the relay's separate private configuration.

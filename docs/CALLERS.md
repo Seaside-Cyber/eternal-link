@@ -46,3 +46,15 @@ metrics label current hub-session time separately from unavailable cumulative ti
 `/canvas` shares public room art. `/blackjack join 10` uses play points only.
 `/linkstatus` is a verified Sysop/Network Staff dashboard; caller display names
 do not confer authority. Room authority never grants network-wide moderation.
+
+## Color and symbols
+
+In the browser, click **Color & symbols** under the message field. Select text before choosing a color to wrap it, or pick a color and start typing. The symbol buttons insert characters such as ☺, ♥, ★, and ♪ using codes that also work in ANSI clients.
+
+On a BBS, type `/format` for the short reference. Try `{cyan}Hello{reset} :smile:`. The color names are red, green, yellow, blue, magenta, cyan, and white. Older terminals may render some symbols with a plain-text equivalent.
+
+Use `/wave HANDLE` or choose **Wave in this room** from the web roster. The person receiving the wave sees that you are waving to them. Room actions are visible to the other callers in the room.
+
+## Install the web chat
+
+Open [Eternal Link chat](https://link.eternalbbs.com/chat/) over HTTPS. Use **Install Eternal Link** when it appears, or your browser’s **Install** or **Add to Home Screen** action. Chat needs a network connection. The installable app stores no chat transcript for offline use.

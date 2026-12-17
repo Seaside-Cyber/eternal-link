@@ -1,13 +1,130 @@
 <!doctype html>
-<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Eternal Link · Network lounge</title><link rel="stylesheet" href="/app.css"><script src="/app.js" defer></script></head>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="theme-color" content="#112c36">
+  <title>Eternal Link · Web Chat</title>
+  <link rel="stylesheet" href="app.css">
+  <link rel="manifest" href="manifest.webmanifest">
+  <link rel="icon" href="icon-192.png" type="image/png">
+  <link rel="apple-touch-icon" href="icon-192.png">
+  <script src="app.js" defer></script>
+</head>
 <body>
-<header><a href="/" class="brand">ETERNAL<span>LINK</span></a><span class="edition">NETWORK LOUNGE</span><span id="connection" role="status">Offline</span></header>
-<main id="signin" class="welcome">
-<section><p class="eyebrow">SYNCHRONET · MYSTIC · MAJOR BBS</p><h1>Your board.<br>A wider circle.</h1><p class="intro">Drop into a shared room, meet the regulars, and pick up the conversation.</p><div class="sample"><span class="accent">#lobby</span><p><span class="handle">Nova@retro</span> Anyone working on ANSI tonight?</p><p><span class="handle">Signal@shore</span> Pull up a chair. The canvas is open.</p><small>Illustrative conversation</small></div></section>
-<form id="login" class="card"><p class="eyebrow">WELCOME BACK</p><h2>Enter the lounge</h2><p>Your hub master can issue a five-minute sign-in code for your existing board account.</p><label for="code">Single-use sign-in code</label><input id="code" type="password" required autocomplete="off" spellcheck="false"><button class="primary">Connect to Eternal Link</button><p class="fine">Your board identity and hub permissions follow you here. Sign out of your BBS door before connecting.</p><p id="login-error" role="alert"></p></form>
-</main>
-<main id="lounge" class="workspace" hidden>
-<aside class="rooms"><p class="eyebrow">PUBLIC ROOMS</p><nav aria-label="Public rooms"><button data-command="/join lobby" class="room active"># lobby <small>The gathering place</small></button><button data-command="/join retro" class="room"># retro <small>Yesterday, still online</small></button><button data-command="/join ansi" class="room"># ansi <small>Leave your mark</small></button><button data-command="/join doors" class="room"># doors <small>One more round</small></button><button data-command="/join irc" class="room"># irc <small>Public IRC relay</small></button></nav><div class="sidebar-bottom"><button data-command="/who">Who's online</button><button data-command="/users">User directory</button><button data-command="/help">Commands</button><button id="logout">Sign out</button></div></aside>
-<section class="conversation"><div class="room-heading"><div><p class="eyebrow">ETERNAL LINK</p><h1 id="room-name">#lobby</h1></div><button data-command="/here">Room roster</button></div><div class="toolbar"><button data-command="/canvas">Canvas</button><button data-command="/catchup">Catch up</button><button data-command="/mentions">Mentions</button><button data-command="/blackjack">Blackjack</button></div><div class="joined-toolbar"><nav id="joined" aria-label="Joined rooms"></nav><button id="windows" type="button" aria-pressed="false">Two-room view</button></div><div class="chat-windows"><div id="messages" role="log" aria-live="polite" aria-relevant="additions" tabindex="0"></div><section id="secondary" hidden><label for="second-room">Second room</label><select id="second-room"></select><div id="second-messages" role="log" aria-live="polite" tabindex="0"></div></section></div><div id="notice" role="status"></div><form id="compose"><label class="sr-only" for="message">Message or command</label><input id="message" maxlength="300" placeholder="Say something, or /help. Empty Enter shows the roster." autocomplete="off"><button class="primary">Send</button></form><p class="input-hint">Public room chat may be retained. Private rooms and PMs stay outside room history.</p></section>
-<aside class="people"><div class="card"><p class="eyebrow">FIND YOUR PEOPLE</p><h2>User directory</h2><p>Look up anyone registered with the hub, including offline callers.</p><form id="lookup"><label for="query">Handle or board/account ID</label><input id="query" maxlength="80" placeholder="Nova or retro/42"><div class="button-row"><button type="submit">Profile</button><button id="search" type="button">Search</button></div></form><p class="fine">Verified Board Sysop / Staff and Network Staff roles are assigned by the hub master.</p></div><form id="public-profile" class="card"><p class="eyebrow">YOUR PUBLIC PROFILE</p><label for="bio">Short bio</label><textarea id="bio" maxlength="120" rows="3" placeholder="A little about you"></textarea><label for="status">Status message</label><input id="status" maxlength="64" placeholder="What are you up to?"><button>Save public fields</button><button type="button" data-command="/profile">View my profile</button><p class="fine">These fields are public and user-authored. They do not grant verified roles.</p></form></aside>
-</main><noscript>This lab client requires JavaScript. Traditional BBS doors remain available.</noscript></body></html>
+  <header class="top">
+    <a href="https://eternalbbs.com/eternal-link/" class="brand"><span aria-hidden="true" class="brand-mark">▟</span> ETERNAL<span class="accent">LINK</span></a>
+    <span class="section-name">CHAT ROOMS</span>
+    <span id="connection" class="connection" role="status">Signed out</span>
+    <button id="logout" type="button" hidden>Sign out</button>
+  </header>
+  <p id="announcement" class="announcement" role="status" hidden></p>
+
+  <main id="signin" class="welcome">
+    <section class="introduction">
+      <h1>Meet me in the <em>lobby.</em></h1>
+      <p class="intro">Pull up a chair. Ask someone what board they call home, talk old computers, or see who’s up for a game.</p>
+      <h2 class="preview-title">Public rooms</h2>
+      <ul class="room-preview" aria-label="Public rooms">
+        <li><b>#lobby</b><span>First stop for callers</span></li>
+        <li><b>#retro</b><span>Old computers and dial-up days</span></li>
+        <li><b>#ansi</b><span>Text-mode art</span></li>
+        <li><b>#doors</b><span>BBS games</span></li>
+        <li><b>#majormud</b><span>Parties, quests, and character builds</span></li>
+        <li><b>#help</b><span>Help with calling boards or using chat</span></li>
+        <li><b>#off-topic</b><span>Everything else</span></li>
+      </ul>
+      <a class="quiet-link" href="https://eternalbbs.com/eternal-link/">About the network ↗</a>
+    </section>
+    <section class="login-card">
+      <h2>Enter the lobby</h2>
+      <p class="guest-intro">Anyone can join the public rooms. We’ll give you a guest handle.</p>
+      <button id="guest" class="primary" type="button">Chat as a guest <span aria-hidden="true">↵</span></button>
+      <p id="login-error" class="error" role="alert" hidden></p>
+      <details>
+      <summary>Use my BBS handle</summary>
+      <form id="login">
+      <ol class="steps">
+        <li>Open Eternal Link on your BBS and type <kbd>/web</kbd>.</li>
+        <li>Copy the code, then type <kbd>/quit</kbd> to leave the chat door.</li>
+        <li>Paste the code here within five minutes.</li>
+      </ol>
+      <label for="code">One-time code</label>
+      <input id="code" type="password" required maxlength="43" autocomplete="off" autocapitalize="off" spellcheck="false">
+      <button type="submit">Connect with my BBS handle</button>
+      </form></details>
+      <button id="install-app" class="install-app" type="button" hidden>Install Eternal Link</button>
+      <a class="quiet-link board-link" href="https://eternalbbs.com/">Call Eternal BBS ↗</a>
+    </section>
+  </main>
+
+  <main id="lounge" class="workspace" hidden>
+    <aside id="sidebar" class="sidebar">
+      <div class="account">
+        <div class="avatar own" id="own-avatar" aria-hidden="true">EL</div>
+        <div><strong id="handle">Caller</strong><span id="board"></span></div>
+      </div>
+      <div class="nav-heading">Chat rooms <button id="browse" type="button" class="icon-text" title="Browse rooms" aria-label="Browse rooms">＋</button></div>
+      <nav id="channels" aria-label="Chat rooms"></nav>
+      <div id="dm-heading" class="nav-heading dm-heading">Direct messages</div>
+      <nav id="conversations" aria-label="Direct messages"></nav>
+      <footer class="sidebar-footer"><a href="https://eternalbbs.com/eternal-link/">Eternal Link guides ↗</a></footer>
+    </aside>
+
+    <section class="conversation" aria-labelledby="channel-title">
+      <header class="channel-head">
+        <button id="mobile-channels" class="mobile-tool" type="button" aria-controls="sidebar" aria-expanded="false">Rooms</button>
+        <div class="channel-info">
+          <h1 id="channel-title">#lobby</h1>
+          <div id="topic">Network lobby</div>
+        </div>
+        <button id="channel-tools" type="button" title="Channel options">Channel options</button>
+        <button id="roster-toggle" type="button" aria-controls="people" aria-expanded="true">Who’s here</button>
+      </header>
+
+      <div id="messages" role="log" aria-label="Conversation" aria-live="polite" aria-relevant="additions" tabindex="0">
+        <section id="conversation-start" class="conversation-start" hidden>
+          <header>
+            <h2 id="room-welcome"></h2>
+            <button id="dismiss-starter" type="button" aria-label="Dismiss conversation starter">Dismiss</button>
+          </header>
+          <p id="room-opening"></p>
+          <button id="icebreaker" type="button"></button>
+        </section>
+      </div>
+      <button id="jump" class="jump" type="button" hidden>Jump to latest ↓</button>
+      <div id="notice" class="notice" role="status" hidden></div>
+
+      <section class="composer">
+        <form id="compose">
+          <label class="sr-only" for="message">Message or command</label>
+          <textarea id="message" maxlength="300" rows="2" placeholder="Message #lobby" autocomplete="off"></textarea>
+          <button class="primary" type="submit">Send <span aria-hidden="true">↵</span></button>
+        </form>
+        <div class="compose-tools">
+          <button id="format-message" type="button">Color &amp; symbols</button>
+          <button id="actions" type="button">Actions</button>
+          <button id="games" type="button">Games</button>
+          <button id="commands" type="button">Commands</button>
+          <span id="privacy">Public room</span>
+        </div>
+      </section>
+    </section>
+
+    <aside id="people" class="people">
+      <div class="people-head"><h2>Who’s here</h2><output id="count" aria-label="Room roster count"></output></div>
+      <div id="roster"></div>
+      <p id="room-presence" class="room-presence" hidden></p>
+      <section id="memo-card" class="memo" hidden><h2>Pinned memo</h2><p id="memo"></p></section>
+    </aside>
+  </main>
+
+  <footer class="chat-footer">Eternal Link is part of <a href="https://eternalbbs.com/">Eternal BBS</a>.</footer>
+
+  <dialog id="panel" aria-labelledby="panel-title">
+    <header><h2 id="panel-title"></h2><form method="dialog"><button aria-label="Close dialog">×</button></form></header>
+    <div id="panel-body"></div>
+  </dialog>
+  <noscript>Eternal Link web chat requires JavaScript. You can also join through your BBS door.</noscript>
+</body>
+</html>

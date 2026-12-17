@@ -70,5 +70,79 @@ class BrowserGatewayTests(unittest.IsolatedAsyncioTestCase):
             for secret in self.tokens.values():self.assertNotIn(secret.encode(),raw)
             self.assertIn("frame-ancestors 'none'",headers['Content-Security-Policy'])
 
+    async def test_caller_issued_code_cross_board_chat_and_pm_isolation(self):
+        door, terminal = await asyncio.open_connection('127.0.0.1', self.port)
+        self.writers.append(terminal)
+        terminal.write(json.dumps(dict(board='sync-lab', token=self.tokens['sync-lab'],
+                                       user='alice', alias='Browser Caller', terminal_ui=True)).encode() + b'\n')
+        await terminal.drain()
+        await self.until(door, b'ETERNAL LINK')
+        terminal.write(b'/web\n')
+        await terminal.drain()
+        await self.until(door, b'WEB CHAT |')
+        code = (await asyncio.wait_for(door.readline(), 2)).decode().strip()
+        self.assertEqual(len(code), 43)
+        denied, _, _ = await self.request('/api/login', {'code': code})
+        self.assertEqual(denied, 401)
+        terminal.write(b'/quit\n')
+        await terminal.drain()
+        await asyncio.wait_for(door.read(), 2)
+
+        status, raw, _ = await self.request('/api/login', {'code': code})
+        self.assertEqual(status, 200)
+        csrf = json.loads(raw)['csrf']
+        mystic, remote = await self.connect('mystic-lab', user='remote', alias='Remote Caller')
+        await self.until(mystic, b'ETERNAL LINK')
+        major, _ = await self.connect('v10-lab', user='observer', alias='Observer')
+        await self.until(major, b'ETERNAL LINK')
+        await self.request('/api/send', {'csrf':csrf, 'line':'hello from the browser'})
+        await self.until(mystic, b'<Browser Caller@sync-lab> hello from the browser')
+        await self.until(major, b'<Browser Caller@sync-lab> hello from the browser')
+        remote.write(b'hello from Mystic\n/pm sync-lab/alice private browser check\n')
+        await remote.drain()
+        await self.until(major, b'hello from Mystic')
+        await asyncio.sleep(.05)
+        _, raw, _ = await self.request('/api/poll')
+        lines = json.loads(raw)['lines']
+        self.assertTrue(any('<Remote Caller@mystic-lab> hello from Mystic' in s for s in lines))
+        self.assertTrue(any('"type": "pm"' in s and 'private browser check' in s for s in lines))
+        self.assertTrue(any('"type": "identity"' in s and 'sync-lab/alice' in s for s in lines))
+        with self.assertRaises(TimeoutError):
+            await asyncio.wait_for(major.readline(), .15)
+        _, raw, _ = await self.request('/api/poll', headers={'X-Eternal-View':'bootstrap'})
+        lines = json.loads(raw)['lines']
+        self.assertTrue(any('"type": "identity"' in s for s in lines))
+        self.assertFalse(any('private browser check' in s for s in lines))
+        replay, _, _ = await self.request('/api/login', {'code': code})
+        self.assertEqual(replay, 401)
+
+    async def test_guest_public_chat_cannot_reach_irc_or_private_destinations(self):
+        self.hub.web_guest_secret = self.gateway.guest_secret = 'ab' * 32
+        response, forged = await asyncio.open_connection('127.0.0.1', self.port)
+        self.writers.append(forged)
+        forged.write(b'{"web_guest":"unknown","board":"sync-lab","user":"alice"}\n')
+        await forged.drain()
+        self.assertIn(b'Web sign-in failed', await response.readline())
+
+        status, body, _ = await self.request('/api/guest', {'handle':'Administrator','staff':True})
+        self.assertEqual(status, 200)
+        csrf = json.loads(body)['csrf']
+        outsider, _ = await self.connect('v10-lab', user='observer', alias='Observer')
+        await self.until(outsider, b'ETERNAL LINK')
+        await self.request('/api/send', {'csrf':csrf, 'line':'public hello from a guest'})
+        await self.until(outsider, b'public hello from a guest')
+        guest = next(peer for peer in self.hub.online.values() if getattr(peer, 'web_guest', False))
+        self.assertTrue(guest.name.startswith('Guest-'))
+        self.assertFalse(self.hub.community.operator(guest, {}))
+        self.assertFalse(self.hub.stats.execute('SELECT 1 FROM caller_profile WHERE id=?', (guest.id,)).fetchone())
+        for line in ('/join irc', '/create private hidden-test', '/pm v10-lab/observer secret', '/web'):
+            await self.request('/api/send', {'csrf':csrf, 'line':line})
+        _, body, _ = await self.request('/api/poll')
+        lines = json.loads(body)['lines']
+        self.assertTrue(any('That room is unavailable' in line for line in lines))
+        self.assertEqual(sum('Sign in with your BBS account' in line for line in lines), 3)
+        self.assertEqual(guest.rooms, {'lobby'})
+        self.assertFalse(self.hub.private)
+
 
 if __name__=='__main__':unittest.main()

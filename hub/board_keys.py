@@ -4,6 +4,8 @@ import hmac
 import re
 import secrets
 
+GUEST_BOARD = "web-guest"
+
 class BoardKeysMixin:
     def init_board_keys(self):
         self.stats.execute('CREATE TABLE IF NOT EXISTS board_key(board TEXT PRIMARY KEY, digest TEXT, enabled INTEGER NOT NULL DEFAULT 1)')
@@ -23,10 +25,26 @@ class BoardKeysMixin:
         row=self.stats.execute('SELECT digest,enabled FROM board_key WHERE board=?',(board,)).fetchone()
         return bool(row and row[1] and hmac.compare_digest(hashlib.sha256(key.encode()).hexdigest(),row[0]))
 
+    def board_registered(self, board):
+        return board == GUEST_BOARD or self.stats.execute("SELECT 1 FROM board_key WHERE board=?", (board,)).fetchone() is not None
+
+    def store_board_digest(self, board, digest):
+        self.stats.execute("INSERT OR REPLACE INTO board_key VALUES(?,?,1)", (board, digest))
+        self.stats.execute("INSERT OR IGNORE INTO totals(board) VALUES(?)", (board,))
+
+    def board_key_changed(self, board):
+        self.boards.setdefault(board, "")
+        for peer in list(self.online.values()):
+            if peer.id.split("/")[0] == board:
+                peer.send("Board authorization changed. Sysop setup required.")
+                peer.writer.close()
+
     def board_key_admin(self,command,board):
         if command=='board-keys':return '\n'.join(name+': '+('enabled' if enabled else 'revoked') for name,enabled in self.stats.execute('SELECT board,enabled FROM board_key ORDER BY board'))
+        if board == GUEST_BOARD:
+            return "The Web Guest identity is reserved."
         if not re.fullmatch('[a-z0-9-]{1,20}',board):return 'Choose a board ID (1-20 lowercase letters, numbers or hyphens).'
-        exists=self.stats.execute('SELECT 1 FROM board_key WHERE board=?',(board,)).fetchone()
+        exists=self.board_registered(board)
         if command=='board-add' and exists:return 'Board exists. Use board-rotate to replace its key.'
         if command!='board-add' and not exists:return 'Unknown board.'
         if command=='board-revoke':
@@ -35,13 +53,10 @@ class BoardKeysMixin:
         else:
             key=secrets.token_hex(32)
             with self.stats:
-                self.stats.execute('INSERT OR REPLACE INTO board_key VALUES(?,?,1)',(board,hashlib.sha256(key.encode()).hexdigest()))
-                self.stats.execute('INSERT OR IGNORE INTO totals(board) VALUES(?)',(board,))
-            self.boards.setdefault(board,'')
+                self.store_board_digest(board, hashlib.sha256(key.encode()).hexdigest())
             result='Board '+board+' key (shown once; store privately): '+key
         # Rotation and revocation invalidate active board sockets as well as future logins.
-        for peer in list(self.online.values()):
-            if peer.id.split('/')[0]==board:peer.send('Board authorization changed. Sysop setup required.');peer.writer.close()
+        self.board_key_changed(board)
         return result
 
     def client_label(self,caller):

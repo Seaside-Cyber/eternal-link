@@ -31,8 +31,12 @@ class GatheringMixin:
         return row[0] if row and row[0] in self.public and self.room_access(caller,row[0]) else 'lobby'
     def entry_notice(self,caller):
         row=self.stats.execute('SELECT text FROM room_notice WHERE room=?',(caller.room,)).fetchone()
-        if row and row[0]:caller.send('ROOM NOTICE | '+notice_text(row[0]));return True
-        return False
+        text = row[0] if row else ''
+        if caller.room == 'majormud' and not row:
+            text = 'Looking for a party? Post your board, class, level and where you want to hunt. Ask about quests or share a tip for someone just starting out.'
+        if text:
+            caller.send('ROOM NOTICE | ' + notice_text(text))
+        return bool(text)
     def gathering_command(self,caller,cmd,arg):
         if cmd=='/notice':
             if not arg:

@@ -135,8 +135,17 @@ class Social:
         if not row:
             caller.send("Unknown action. Use /action list.")
             return None
-        peer = online.get(target.lower())
-        if "$target" in row[0] and (not peer or caller.room not in peer.rooms):
+        template = row[0]
+        has_target = bool(re.search(r"\$target\b", template))
+        peer = online.get(target.lower()) if has_target else None
+        if has_target and (not peer or caller.room not in peer.rooms):
             caller.send("Choose a target in this room by board/id.")
             return None
-        return re.sub(r"\$(user|target)\b", lambda match: caller.name if match[1] == "user" else peer.name, row[0])
+
+        def render(recipient):
+            return re.sub(r"\$(user|target)\b", lambda match: caller.name if match[1] == "user" else recipient, template)
+
+        if peer:
+            return render(peer.name), peer, render("you")
+        text = render("")
+        return text, None, text

@@ -33,11 +33,27 @@ class CallerFlow(unittest.TestCase):
   self.do(b,'/join quiet');self.assertIn('Changed secret',self.do(b,'/topic'))
   self.do(b,'/unban a/1');self.do(b,'/invite Alex@a');self.do(a,'/join quiet');self.assertEqual(a.room,'quiet')
   self.assertFalse(self.h.room_operator(a,'quiet')) # ban revoked prior scoped operator grant
+ def test_private_room_creation_invitation_and_nonmember_isolation(self):
+  self.assertIn('Persistent room created',self.do(self.a,'/create private after-hours | Private topic | -'))
+  self.assertNotIn('after-hours',self.do(self.c,'/rooms'))
+  self.assertIn('unavailable',self.do(self.c,'/join #after-hours'))
+  self.assertIn('Invited Amy@b',self.do(self.a,'/invite Amy@b'))
+  self.assertIn('invited you to a private room','\n'.join(self.b.writer.messages))
+  self.assertIn('[invite-only]',self.do(self.b,'/rooms 2'))
+  self.do(self.b,'/join #after-hours')
+  self.assertEqual(self.b.room,'after-hours')
+  self.do(self.c,'/rooms');self.do(self.a,'private-room-sentinel')
+  self.assertIn('private-room-sentinel','\n'.join(self.b.writer.messages))
+  self.assertNotIn('private-room-sentinel','\n'.join(self.c.writer.messages))
+  self.assertIn('Only a room operator',self.do(self.b,'/invite Amy@a'))
+
  def test_actions_ambiguity_voice_mute_ignore_and_history(self):
   self.assertIn('Ambiguous',self.do(self.a,'/hug Amy'))
   self.assertFalse(any('hugs Amy' in m for m in self.b.writer.messages))
-  for command,verb in (('/hug','hugs'),('/highfive','high-fives'),('/wave','waves to'),('/cheer','cheers for'),('/coffee','hands')):
-   self.do(self.a,command+' Amy@b');self.assertTrue(any('* Alex@a '+verb+' Amy@b' in m for m in self.b.writer.messages))
+  for command,verb in (('/hug','hugs'),('/highfive','high-fives'),('/wave','waves to'),('/cheer','cheers for'),('/coffee','hands'),('/salute','salutes'),('/toast','raises a glass to')):
+   self.do(self.a,command+' Amy@b');self.assertTrue(any('* Alex@a '+verb+' Amy@b' in m for m in self.c.writer.messages))
+  self.assertIn('* Alex@a is waving to you.',self.b.writer.messages)
+  self.assertIn('* Alex@a waves to Amy@b.',self.c.writer.messages)
   self.assertIn('hugs Amy@b',self.do(self.c,'/catchup'))
   self.do(self.b,'/ignore Alex@a');self.b.writer.messages.clear();self.do(self.a,'/hug Amy@b');self.assertFalse(any('hugs' in m for m in self.b.writer.messages));self.assertNotIn('hugs Amy@b',self.do(self.b,'/catchup'))
   self.assertIn('unavailable',self.do(self.a,'/pm b/2 private-not-delivered'))

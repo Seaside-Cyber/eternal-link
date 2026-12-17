@@ -1,0 +1,38 @@
+# Hub Master
+
+Open the private portal through your SSH tunnel. The **Network controls** page shows current pauses and the connection log.
+
+## Pause a board or the network
+
+- In **Board pauses**, choose the board and click **Pause**.
+- Enter the duration in minutes, or leave it blank to keep the pause until you resume it. Confirm the target and duration.
+- **Pause entire network** ends BBS chat, browser chat, and IRC relay sessions and stops new chat connections. Hub Master and enrollment stay available.
+- Timed pauses expire on their own, including after a hub restart. **Resume** lifts the selected pause early. A board pause remains in effect after the network resumes, and revoked keys remain revoked.
+
+A BBS pause only affects Eternal Link. Callers can still use the BBS. Users who were disconnected reconnect after admission reopens.
+
+## Connection log
+
+Filter by board to see accepted connections, disconnects, rejected attempts, protocol errors, and pause changes. The log keeps up to 30 days or 10,000 events. It excludes keys, codes, IP addresses, caller handles, and chat text. An ID on a rejected attempt can be an unverified claim. Check the TLS listener or proxy logs if a connection failed before reaching the hub.
+
+## EternalIRC
+
+Open **EternalIRC** to enable the relay or map a public Eternal Link room to a TLS server and IRC channel. Each mapping uses one nickname. Use distinct relay nicknames on the same server and port. The portal shows whether the relay is connected, and callers see a notice in mapped rooms.
+
+## Browser announcement
+
+Open **Announcement** to set or clear a short message above the browser chat window. The bar refreshes automatically.
+
+## Board moderators
+
+Assign a **Board Sysop** role only after verifying the caller’s stable board/account ID. The sysop can then use the web roster or the following BBS commands with that board’s callers.
+
+```text
+/boardmod BOARD/ID
+/boardunmod BOARD/ID
+/boardmute BOARD/ID
+/boardunmute BOARD/ID
+/boardkick BOARD/ID
+```
+
+A board moderator can mute, unmute, or disconnect regular callers from that board. Mutes remain until lifted. A disconnect ends the current session.

@@ -6,7 +6,7 @@ import textwrap
 
 CALLER_ID = re.compile(r"[a-z0-9-]{1,20}/[a-z0-9_-]{1,24}")
 TAG = re.compile(r"(?<![\w@])@([a-z0-9_-]+(?:/[a-z0-9_-]+)?)", re.I | re.ASCII)
-SPEECH = {"/me", "/wave", "/coffee", "/hug", "/highfive", "/cheer", "/trivia", "/answer"}
+SPEECH = {"/me", "/wave", "/coffee", "/hug", "/highfive", "/cheer", "/salute", "/toast", "/trivia", "/answer"}
 
 
 class Community:
@@ -19,6 +19,9 @@ class Community:
             );
             CREATE TABLE IF NOT EXISTS moderator (
                 id TEXT PRIMARY KEY
+            );
+            CREATE TABLE IF NOT EXISTS board_moderator (
+                account TEXT PRIMARY KEY, granted_by TEXT NOT NULL
             );
             CREATE TABLE IF NOT EXISTS mention (
                 sequence INTEGER PRIMARY KEY, recipient TEXT NOT NULL,
@@ -144,6 +147,8 @@ class Community:
                 or role not in {"sysop", "staff", "none"}):
             return "Use board-role BOARD/ID sysop|staff|none. Hub administration only."
         with self.db:
+            if role != "sysop":
+                self.db.execute("DELETE FROM board_moderator WHERE granted_by=?", (account,))
             if role == "none":
                 self.db.execute("DELETE FROM board_role WHERE caller=?", (account,))
             else:
@@ -155,6 +160,12 @@ class Community:
         role = self.db.execute("SELECT role FROM board_role WHERE caller=?", (target,)).fetchone()
         if role:
             labels.append(f"Board {role[0].title()} ({target.split('/')[0]})")
+        if self.db.execute("""
+            SELECT 1 FROM board_moderator AS m
+            JOIN board_role AS r ON r.caller=m.granted_by AND r.role='sysop'
+            WHERE m.account=?
+        """, (target,)).fetchone():
+            labels.append(f"Board Moderator ({target.split('/')[0]})")
         if self.db.execute("SELECT 1 FROM moderator WHERE id=?", (target,)).fetchone():
             labels.append("Network Staff (moderator)")
         return "; ".join(labels) or "None"
