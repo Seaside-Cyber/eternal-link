@@ -7,7 +7,7 @@ class NavigationMixin:
     def init_navigation(self):
         self.last_public='#lobby';self.last_pm='PMs';self.overlay_return=None;self.overlay_source=None;self.overlay_review=None;self.overlay_page=None;self.public_anchors={};self.panel_command='';self.profile_return=None;self.profile_source=None;self.readonly_enter_until=0;self.sidebar_anchor=None
         self.pm_return='#lobby';self.pm_query='';self.pm_pending=None;self.pm_choices=[];self.pm_page=1;self.pm_pages=1
-        self.pending_out={};self.room_refresh_pending=False;self.pm_deferred=None;self.nav_error='';self.menus={};self.create_values=[];self.rows=25
+        self.pending_out={};self.room_refresh_pending=False;self.pm_deferred=None;self.nav_error='';self.menus={};self.create_values=[]
 
     def back(self,direct=False):
         if self.view in {'Help','LinkStatus'} and self.overlay_return:
@@ -46,7 +46,10 @@ class NavigationMixin:
 
     def nav_command(self,text):
         if text=='/back' and (self.view in {'PMs','PMNew','Rooms','Room','RoomCreate','Help','LinkStatus'} or self.view.startswith('pm:')):self.back(True);return True
-        if text in {'/height 24','/height 25'}:self.rows=int(text[-2:]);self.draw();return True
+        if text in {'/height 24','/height 25'}:
+            self.rows = min(int(text[-2:]), self.available_rows)
+            self.draw()
+            return True
         if text.startswith('/pm '):
             query,_,message=text[4:].partition(' ')
             if re.fullmatch('[a-z0-9-]{1,20}/[a-z0-9_-]{1,24}',query):
@@ -60,8 +63,9 @@ class NavigationMixin:
             return True
         if self.view=='RoomCreate' and not text.startswith('/'):
             value=text.strip()
+            if not self.create_values and value.lower()=='private':value='invite'
             valid=value in {'public','invite'} if not self.create_values else bool(re.fullmatch('[a-z0-9-]{1,24}',value)) if len(self.create_values)==1 else True
-            if not valid:self.nav_error='Choose public or invite.' if not self.create_values else 'Name: 1-24 letters, numbers or hyphens.';self.draw();return True
+            if not valid:self.nav_error='Choose public or private.' if not self.create_values else 'Name: 1-24 letters, numbers or hyphens.';self.draw();return True
             if len(self.create_values)>=2:value=value[:96]
             self.create_values.append(value.replace('|','/'));self.nav_error=''
             if len(self.create_values)==4:
@@ -104,7 +108,7 @@ class NavigationMixin:
                 command=self.panel_command;self.panel_command=''
                 if command:
                     if command=='/back':self.back(True)
-                    elif re.fullmatch(r'/help [1-6]|/linkstatus(?: [1-9][0-9]*)?|/profile [a-z0-9-]+/[a-z0-9_-]+(?: --page [1-9][0-9]*)?|/here(?: (?:all|room))?(?: [1-9][0-9]*)?',command):self.send(command)
+                    elif re.fullmatch(r'/help [1-7]|/linkstatus(?: [1-9][0-9]*)?|/profile [a-z0-9-]+/[a-z0-9_-]+(?: --page [1-9][0-9]*)?|/here(?: (?:all|room))?(?: [1-9][0-9]*)?',command):self.send(command)
                 else:self.back(True)
                 return True
             if self.panel_command or char==47:
@@ -179,7 +183,7 @@ class NavigationMixin:
         if self.view.startswith('pm:'):return 'Tab or /back: '+self.pm_return+' | Esc: PM list | /pms /help'
         if self.view in {'PMs','PMNew'}:return 'Tab/Esc or /back: '+self.pm_return+' | N: New message | /help'
         if self.view in {'Help','LinkStatus'}:
-            menu=self.menus[self.view];return 'Enter  Back to chat | '+('R: Refresh | ' if self.view=='LinkStatus' else '')+'Left/Right Pages | '+('1-6 Jump | ' if self.view=='Help' else '')+'Esc/B Back'
+            menu=self.menus[self.view];return 'Enter  Back to chat | '+('R: Refresh | ' if self.view=='LinkStatus' else '')+'Left/Right Pages | '+('1-7 Jump | ' if self.view=='Help' else '')+'Esc/B Back'
         if self.view=='Roster':return 'Enter Chat | 1-3 Profile | A All online | O Room | Left/Right Pages'
         if self.view=='Profile' and self.menus[self.view].get('profile',{}).get('preview'):return 'Enter  Back to editor | E Edit | Preview only; S saves in editor'
         if self.view=='Profile':return 'Enter  Back to chat | '+('E Edit profile | ' if self.menus[self.view].get('profile',{}).get('own') else '')+'Esc/B Back'
@@ -187,14 +191,14 @@ class NavigationMixin:
         if self.view in self.menus:
             menu=self.menus[self.view];return 'Esc or /back: '+self.room+' | Left/Right: page '+str(menu.get('page',1))+'/'+str(menu.get('pages',1))+' | /help'
         if self.view=='RoomCreate':return 'Esc: return to '+self.room+' | Enter: next field | /back: cancel'
-        if self.review_source is not None:return 'PgDn Live | '+('/sidebar' if self.sidebar else '/sidebar Show roster + memo')+' | Tab PMs | Enter Roster | /help'
-        return 'Tab PMs | Enter Roster | /sidebar | /switch | /settings | /help' if self.sidebar else '/sidebar Show roster + memo | Tab PMs | Enter Roster | /help'
+        if self.review_source is not None:return 'PgDn Live | '+('/sidebar' if self.sidebar else '/sidebar Show roster + memo')+' | Tab PMs | Enter Roster | /fun /help'
+        return 'Tab PMs | Enter Roster | /rooms | /sidebar | /fun | /settings | /help' if self.sidebar else '/sidebar Show roster + memo | Tab PMs | Enter Roster | /fun /help'
 
     def prompt(self):
         if self.view in {'Help','LinkStatus','Roster','Profile'}:return ''
         if self.view.startswith('pm:'):return 'To '+self.conversations.get(self.view[3:],{}).get('name',self.view[3:])+' > '
         if self.view=='PMNew':return 'Find caller > '
-        if self.view=='RoomCreate':return ['Public or invite','Room name','Topic (- for none)','Pinned memo (- for none)'][min(3,len(self.create_values))]+' > '
+        if self.view=='RoomCreate':return ['Public or private','Room name','Topic (- for none)','Pinned memo (- for none)'][min(3,len(self.create_values))]+' > '
         return self.view+' > '
 
     def paint_navigation(self,put,p):
@@ -221,7 +225,7 @@ class NavigationMixin:
             put(17,2,BODY+b'Choose a number or type Amy@board. /pmfind QUERY --page N')
             if self.pm_pending:put(19,2,p['pm']+b'Private draft retained; it will never be sent to a room.')
         elif self.view=='RoomCreate':
-            lines=['Create a persistent public or invite-only room.', 'Owner, operators, bans and invitations survive hub restart.', 'Invite-only names and contents are hidden from nonmembers.', '', 'Enter each field below. Use - for an empty topic or memo.']
+            lines=['Create a persistent public or invite-only room.', 'Owner, operators, bans and invitations survive hub restart.', 'Invite-only names and contents are hidden from nonmembers.', '', 'Enter public or private. Use - for an empty topic or memo.']
             lines += [label+': '+value for label,value in zip(('Visibility','Name','Topic','Memo'),self.create_values)]
             for i,line in enumerate(lines):put(6+i,2,BODY+self.enc(line[:77]))
         elif self.view.startswith('pm:'):
@@ -256,7 +260,7 @@ class NavigationMixin:
 
     def paint_help(self,put,p):
         menu=self.menus['Help'];self.section(put,p,2,menu.get('title','HELP')+'  ['+str(menu.get('page',1))+'/'+str(menu.get('pages',1))+']')
-        put(3,2,p['accent']+b'1 Quick Start  2 Rooms  3 PMs  4 Actions  5 Appearance  6 Sysop')
+        put(3,2,p['accent']+b'1 Quick Start  2 Rooms  3 PMs  4 Actions  5 Appearance  6 Sysop  7 Games')
         for i,line in enumerate(menu.get('lines',[])[:15]):
             parts=re.split(r' {2,}',line,maxsplit=1)
             if len(parts)==2:put(5+i,2,p['accent']+self.enc(parts[0])+BODY+self.enc((' '*(max(1,12-len(parts[0])))+parts[1])[:77-len(parts[0])]))

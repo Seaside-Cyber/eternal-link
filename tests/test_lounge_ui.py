@@ -1,12 +1,13 @@
 """Footer, read-only screen keys, nickname grid, and authoritative roster data."""
 import json,re,time,unittest
 import test_caller_flow as helpers
-from screen import CSI
+from door import display, door_screen_rows
+from screen import CSI, Screen
 
 class LoungeTerminal(unittest.TestCase):
  make=helpers.NavigationTests.make
  def event(self,s,**d):s.feed(b'UI | '+json.dumps(d).encode())
- def menu(self,s,view='Help',page=1,pages=6):self.event(s,type='menu',view=view,title=view,lines=['OPEN        /settings opens the staged layout picker.'],choices=[dict(key=str(i),command='/help '+str(i)) for i in range(1,7)],page=page,pages=pages)
+ def menu(self,s,view='Help',page=1,pages=6):self.event(s,type='menu',view=view,title=view,lines=['OPEN        /settings opens the staged layout picker.'],choices=[dict(key=str(i),command='/help '+str(i)) for i in range(1,8)],page=page,pages=pages)
  def row(self,frame,num):return b''.join(m[3] for m in re.finditer(rb'\x1b\[(\d+);(\d+)H(.*?)(?=\x1b\[\d+;\d+H|$)',frame,re.S) if int(m[1])==num)
  def test_footer_background_and_reserved_rows_under_burst(self):
   for layout in ('switchboard','corner-booth','night-shift'):
@@ -16,19 +17,43 @@ class LoungeTerminal(unittest.TestCase):
     footer=self.row(frames[-1],height-1);self.assertIn(b'\x1b[0;44;1;37m' if layout=='switchboard' else b'\x1b[0;41;1;37m' if layout=='corner-booth' else b'\x1b[0;41;1;33m',footer);self.assertEqual(len(CSI.sub(b'',footer)),80)
     self.assertIn(b'Tab PMs | Enter Roster',footer);prompt=CSI.sub(b'',self.row(frames[-1],height));self.assertTrue(prompt.startswith(b'#lobby > '));self.assertNotIn(b'/help',prompt)
     self.assertEqual(s.typed,b'draft'*60);self.assertNotIn(f'\x1b[{height+1};'.encode(),frames[-1])
- def test_grid_two_distinct_callers_clip_and_overflow(self):
+ def test_roster_uses_readable_single_column_and_overflow(self):
   for layout in ('switchboard','corner-booth','night-shift'):
    for count in (1,2,16,17,24,40):
     s,frames,sent=self.make();s.layout=layout;members=[dict(name=f'Nick{i:02}@remote',board='remote',platform='Synchronet') for i in range(min(count,24))]
     self.event(s,type='room',room='#lobby',members=members,count=count,memo='Pinned welcome')
     text=CSI.sub(b'',frames[-1]);self.assertIn(b'Nick00',text);self.assertNotIn(b'Synchronet',text);self.assertNotIn(b'remote',text)
-    self.assertEqual(b'Nick01' in CSI.sub(b'',self.row(frames[-1],6)),count>1)
-    if count>16:self.assertIn(('+'+str(count-14)+' more').encode(),text);self.assertNotIn(b'Nick14',text)
+    self.assertEqual(b'Nick01' in CSI.sub(b'',self.row(frames[-1],7)),count>1)
+    if count>8:self.assertIn(('+'+str(count-7)+' more').encode(),text);self.assertNotIn(b'Nick07',text)
     self.assertIn(b'PINNED MEMO',text)
    self.event(s,type='room',room='#lobby',members=[dict(name='VeryLongNickname@remote'),dict(name='OtherLongNickname@remote')],count=2)
-   row=CSI.sub(b'',self.row(frames[-1],6));self.assertIn(b'VeryLon',row);self.assertIn(b'OtherLo',row);self.assertNotIn(b'Nickname',row)
+   self.assertIn(b'VeryLongNickname',CSI.sub(b'',self.row(frames[-1],6)))
+   self.assertIn(b'OtherLongNickname',CSI.sub(b'',self.row(frames[-1],7)))
+ def test_door_screen_length_keeps_shortcuts_off_the_input_row(self):
+  import pyte
+
+  for report, expected in (('23', 23), ('24', 24), ('25', 25), ('50', 25), ('', 25), ('0', 25)):
+   with self.subTest(report=report):
+    self.assertEqual(door_screen_rows([''] * 20 + [report]), expected)
+  self.assertEqual(door_screen_rows(None), 25)
+
+  for height in (24, 25):
+   with self.subTest(height=height):
+    fields = [''] * 20 + [str(height)]
+    frames = []
+    screen = Screen(frames.append, lambda line: display(line, True), rows=door_screen_rows(fields))
+    screen.input(b'private draft text')
+    screen.feed(b'<Nova@local> incoming while typing')
+    screen.nav_command('/height 25')
+    terminal = pyte.Screen(80, height)
+    pyte.Stream(terminal).feed(frames[-1].decode('cp437'))
+    self.assertIn('/fun', terminal.display[-2])
+    self.assertEqual(terminal.buffer[height - 2][20].bg, 'blue')
+    self.assertEqual(terminal.display[-1].rstrip(), '#lobby > private draft text')
+    self.assertTrue(all(terminal.buffer[height - 1][col].bg == 'default' for col in range(80)))
+    self.assertEqual((terminal.cursor.y, terminal.cursor.x), (height - 1, len('#lobby > private draft text')))
  def test_enter_every_help_page_returns_public_without_send_or_roster(self):
-  for page in range(1,7):
+  for page in range(1,8):
    s,frames,sent=self.make();s.feed(b'<Amy@b> anchor');s.input(b'public draft');s.cycle();s.command(b'/pm b/2');s.input(b'private draft');self.menu(s,page=page)
    self.assertNotIn(b'Help >',frames[-1]);self.assertIn(b'Enter  Back to chat',frames[-1]);s.feed(b'<Nova@b> after help');sent.clear()
    self.assertIsNone(s.key_input(13,0));self.assertIsNone(s.key_input(13,13));self.assertIsNone(s.key_input(10,13));self.assertEqual(s.view,'#lobby');self.assertEqual(s.typed,b'public draft');self.assertEqual(sent,['/switch lobby']);self.assertFalse(s.roster_visible);self.assertNotIn(b'after help',frames[-1]);s.cycle();self.assertEqual(s.typed,b'private draft')

@@ -1,5 +1,11 @@
 # Release provenance
 
+## Linux door 0.9.4-preview.3
+
+This release contains the POSIX door for Synchronet and Mystic, with no new native Windows binaries. The packaged door matches the build used for 24- and 25-row caller tests on Eternal BBS. From the tagged source, run `python3 packaging/build-release.py --posix-only --output dist` to create the ZIP and SHA256SUMS. MajorBBS sysops should use the matching module and companion from 0.9.3-preview.3.
+
+## Original preview 0.9.3-preview.3
+
 Version 0.9.3-preview.3 is an audited clean source snapshot. Internal development
 history contained private machine/deployment records and is deliberately excluded.
 Original files and uncommitted changes were privately inventoried before release;

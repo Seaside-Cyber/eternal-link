@@ -119,8 +119,24 @@ def display(message, ansi, encoding='cp437'):
     return b"\x1b[" + color + b"m" + line + RESET
 
 
-def chat(sock, ansi=False, encoding='cp437', split=True):
-    screen = Screen(lambda data: os.write(1, data), lambda line: display(line, True, encoding), lambda: encoding) if ansi else None
+def door_screen_rows(fields):
+    """Read the usable screen length from line 21 of DOOR.SYS."""
+    if fields and len(fields) > 20:
+        try:
+            rows = int(fields[20])
+        except ValueError:
+            return 25
+        if rows > 0:
+            return min(rows, 25)
+    return 25
+
+
+def chat(sock, ansi=False, encoding='cp437', split=True, rows=25):
+    fullscreen = ansi and rows >= 24
+    screen = None
+    if fullscreen:
+        screen = Screen(lambda data: os.write(1, data), lambda line: display(line, True, encoding),
+                        lambda: encoding, rows=rows)
     if screen:screen.send=lambda line: sock.sendall(line.encode()+b"\n")
     saved_screen = screen
     if screen and not split:screen.silent=True;screen=None
@@ -182,11 +198,14 @@ def chat(sock, ansi=False, encoding='cp437', split=True):
                         os.write(1,b"Use /layout split for ANSI chat windows.\r\n")
                     continue
                 if line in {b"/layout scroll", b"/layout split"}:
+                    if line == b"/layout split" and ansi and not fullscreen:
+                        os.write(1, b"Full-screen chat needs 24 usable rows. Staying in scrolling chat.\r\n")
+                        continue
                     if screen:
                         saved_screen=screen
                         with screen.lock:
                             screen.silent=True;screen.close()
-                    screen = saved_screen or Screen(lambda data: os.write(1, data), lambda value: display(value, True, encoding), lambda: encoding) if ansi and line.endswith(b"split") else None
+                    screen = saved_screen if fullscreen and line.endswith(b"split") else None
                     if screen:
                         screen.silent=False;screen.roster_visible=False;screen.schedule=repaint.set;screen.send=lambda line: sock.sendall(line.encode()+b"\n");screen.draw()
                     elif saved_screen:
@@ -283,7 +302,9 @@ def main():
         with connection:
             connection.sendall(json.dumps(login).encode("ascii") + b"\n")
             connection.settimeout(None)
-            chat(connection, ansi and not args.plain, settings.get("symbol_encoding", "cp437"), not args.scroll and settings.get("layout", "split") == "split")
+            chat(connection, ansi and not args.plain, settings.get("symbol_encoding", "cp437"),
+                 not args.scroll and settings.get("layout", "split") == "split",
+                 rows=door_screen_rows(fields))
 
 
 if __name__ == "__main__":

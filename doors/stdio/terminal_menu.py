@@ -161,7 +161,7 @@ class MenuMixin:
     def paint_chat(self):
         if self.view=='Settings':return self.paint_settings()
         if self.roster_visible:return self.paint_roster()
-        if self.windowed and self.view.startswith('#'):return self.legacy_windows()
+        if self.windowed and self.sidebar and self.view.startswith('#'):return self.legacy_windows()
         p=self.palette();parts,put=self.frame();amber=self.layout=='night-shift'
         width=(55 if self.layout=='switchboard' else 58) if self.sidebar else 80;side=width+2;end=self.rows-(5 if amber and self.sidebar else 3)
         self.paint_title(put,p)
@@ -173,7 +173,7 @@ class MenuMixin:
             prefix=self.prompt();put(self.rows,1,p['pm']+self.enc(prefix[:60])+BODY+bytes(self.typed)[-max(1,79-min(len(prefix),60)):]);parts.append(f'\x1b[{self.rows};{min(80,len(prefix)+len(self.typed)+1)}H'.encode());self.output(b''.join(parts));return
         meta=self.meta.get(self.room,{})
         self.paint_header(put,p,meta)
-        put(3,1,p['pm']+self.enc(self.nav_error[:width]) if self.nav_error else p['border']+b'TIME  CALLER    MESSAGE')
+        put(3,1,p['pm']+self.enc(self.nav_error[:width]) if self.nav_error else p['border']+b'UTC   CALLER    MESSAGE')
         lines=self.transcript(width)
         if self.view=='PMs':lines=[p['pm']+b'PRIVATE MESSAGES - session only',BODY+b'Type a conversation number.',b'']+[BODY+self.enc(f'{n} {d["name"]} +{self.unread.get("pm:"+key,0)}') for n,(key,d) in enumerate(self.conversations.items(),1)]+self.transcript(width,'PMs')
         for i,line in enumerate(lines[-(end-3):]):put(4+i,1,line)
@@ -209,14 +209,26 @@ class MenuMixin:
         put(self.rows-1,1,style+self.enc(text[:80].ljust(80)))
 
     def paint_nicks(self,put,p,meta,side,inner):
-        members=meta.get('members',[]);count=meta.get('count',len(members));overflow=count>16;limit=14 if overflow else 16;width=(inner-1)//2
-        for i,m in enumerate(members[:limit]):
-            marker='~' if m.get('ghost') else '~' if m.get('away') else m.get('role','') or ''
-            name=marker+m['name'].split('@')[0]
-            if len(name)>width:name=name[:width-1]+'~'
-            put(6+i//2,side+1+(i%2)*(width+1),(p['clock'] if m.get('ghost') else p['handle'])+self.enc(name.ljust(width)))
-        if overflow:put(13,side+1,p['accent']+self.enc(('+'+str(count-min(len(members),limit))+' more')[:inner]))
-
+        members = meta.get('members', [])
+        count = meta.get('count', len(members))
+        labels = [member['name'].rsplit('@', 1)[0] for member in members]
+        aliases = [label.lower() for label in labels]
+        first_row = 6
+        limit = 7 if count > 8 else 8
+        for i, member in enumerate(members[:limit]):
+            marker = '~' if member.get('ghost') or member.get('away') else member.get('role', '') or ''
+            label = labels[i]
+            if aliases.count(label.lower()) > 1:
+                _, _, board = member['name'].rpartition('@')
+                board = board.removeprefix('eternal-') or board
+                label = label[:max(1, inner - len(marker) - len(board[:11]) - 1)] + '@' + board[:11]
+            label = marker + label
+            if len(label) > inner:
+                label = label[:inner - 1] + '~'
+            put(first_row + i, side + 1, (p['clock'] if member.get('ghost') else p['handle']) + self.enc(label))
+        if count > min(len(members), limit):
+            put(13, side + 1, p['accent'] + self.enc(f'+{count - min(len(members), limit)} more'))
+    
     def paint_title(self,put,p):
         status=('STATUS: '+self.status) if self.status else ''
         middle=('[AFK] ' if self.away else '')+status

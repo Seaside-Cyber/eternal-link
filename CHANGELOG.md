@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.9.4-preview.3
+
+- The POSIX door puts shortcuts above the input line at 24 or 25 usable rows. It uses scrolling chat for shorter terminals.
+- This preview updates the Linux door. The MajorBBS module and companion remain on 0.9.3-preview.3.
+
 ## Hub and web client updates
 
 - Early-2000s browser chat with an installable app, ANSI colors and symbols, and dismissible conversation starters.

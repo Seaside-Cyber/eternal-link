@@ -1,17 +1,28 @@
-"""Build the two public ZIPs from a clean release checkout plus its native build."""
+"""Build public ZIPs from a clean release checkout."""
 import argparse,datetime,hashlib,json,subprocess,zipfile
 from pathlib import Path
-p=argparse.ArgumentParser();p.add_argument('--native',required=True);p.add_argument('--output',required=True);a=p.parse_args()
-root=Path(__file__).resolve().parents[1];native=Path(a.native);out=Path(a.output);out.mkdir(parents=True,exist_ok=True)
+p = argparse.ArgumentParser()
+selection = p.add_mutually_exclusive_group(required=True)
+selection.add_argument('--native', type=Path, help='Build both ZIPs with the matching native build')
+selection.add_argument('--posix-only', action='store_true', help='Build only the Synchronet and Mystic POSIX ZIP')
+p.add_argument('--output', type=Path, required=True)
+a = p.parse_args()
+root = Path(__file__).resolve().parents[1]
+native, out = a.native, a.output
+out.mkdir(parents=True, exist_ok=True)
 version=(root/'VERSION').read_text().strip();revision=subprocess.check_output(['git','-C',str(root),'rev-parse','HEAD'],text=True).strip()
 if subprocess.check_output(['git','-C',str(root),'status','--porcelain','--untracked-files=no'],text=True).strip():raise SystemExit('Refuse dirty tracked release source')
-build=json.loads((native/'native-build.json').read_text());assert build['projectCommit']==revision and build['clientVersion']==version
+platforms = ('synchronet-door',)
+if native is not None:
+ build = json.loads((native/'native-build.json').read_text())
+ assert build['projectCommit'] == revision and build['clientVersion'] == version
+ platforms += ('majorbbs-v10',)
 source={str(f.relative_to(root)):hashlib.sha256(f.read_bytes()).hexdigest() for folder in ('hub','doors','adapters','companion') for f in (root/folder).rglob('*') if f.is_file() and f.suffix in {'.py','.cs','.c','.h','.ps1','.vcxproj','.def','.MDF'} and '__pycache__' not in f.parts}
 import sys
 sys.path.insert(0,str(root/'doors/stdio'));from client_version import VERSION,BUILD
 assert VERSION==version
 assets=[]
-for platform in ('synchronet-door','majorbbs-v10'):
+for platform in platforms:
  files={}
  for name in ('README.md','CHANGELOG.md','LICENSE','THIRD-PARTY-NOTICES.md'):files[name]=(root/name).read_bytes()
  for f in (root/'docs').glob('*.md'):files['docs/'+f.name]=f.read_bytes()

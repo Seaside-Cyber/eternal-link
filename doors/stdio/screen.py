@@ -24,7 +24,7 @@ PUBLIC_VIEWS = {'#lobby', '#retro', '#ansi', '#doors', '#irc'}
 from navigation import NavigationMixin
 
 class Screen(MenuMixin, NavigationMixin):
-    def __init__(self, output, formatter, encoding=lambda: "cp437"):
+    def __init__(self, output, formatter, encoding=lambda: "cp437", *, rows=25):
         self.output, self.formatter, self.encoding = output, formatter, encoding
         self.lock = threading.RLock()
         self.logs = {}
@@ -54,6 +54,8 @@ class Screen(MenuMixin, NavigationMixin):
         self.send=lambda line: None
         self.silent=False
         self.schedule=None
+        self.available_rows = rows
+        self.rows = rows
         self.init_menu()
         self.init_navigation()
 
@@ -177,15 +179,27 @@ class Screen(MenuMixin, NavigationMixin):
         source=self.source(view)
         p=self.palette()
         rows=[]
+        aliases = [member['name'].rsplit('@', 1)[0].lower()
+                   for member in self.meta.get(view, {}).get('members', [])]
         for raw in source:
             if self.windowed and view.startswith('#') and raw.startswith((b'TABLE | ',b'BLACKJACK | Your cards:')):continue
             line=raw.lstrip() if raw.startswith(b'    ') else raw
             match=re.match(rb'^<([^>]+)> (.*)$',line)
             stamp=self.stamps.get(id(raw),'     ')
             if match:
-                handle=match[1].decode().split('@')[0][:9]
-                plain_prefix=f'{stamp} {handle:<9} '
-                prefix=p['clock']+stamp.encode()+RESET+b' '+p['handle']+f'{handle:<9}'.encode()+RESET+b' '
+                qualified = match[1].decode()
+                handle = qualified.rsplit('@', 1)[0]
+                if aliases.count(handle.lower()) > 1:
+                    handle = qualified
+                if len(handle) > 9:
+                    for n, part in enumerate(textwrap.wrap(handle, width - 6)):
+                        time_prefix = p['clock'] + stamp.encode() + RESET + b' ' if n == 0 else b' ' * 6
+                        rows.append(time_prefix + p['handle'] + self.enc(part) + RESET)
+                    plain_prefix = ' ' * 6
+                    prefix = b' ' * 6
+                else:
+                    plain_prefix = f'{stamp} {handle:<9} '
+                    prefix = p['clock'] + stamp.encode() + RESET + b' ' + p['handle'] + self.enc(f'{handle:<9}') + RESET + b' '
                 body=match[2]
             elif line.startswith(b'* ') and not re.search(rb' joined #| left[.#]| set #| set .*[-+][vo]| transferred ownership to | kicked | banned ',line):
                 plain_prefix=stamp+' * ';prefix=p['clock']+stamp.encode()+RESET+p['action']+b' * ';body=re.sub(rb'^(.+?)@[a-z0-9-]+ ',rb'\1 ',line[2:])
@@ -345,7 +359,7 @@ class Screen(MenuMixin, NavigationMixin):
                     conv=self.conversations.setdefault(key,dict(name=event['name'],lines=deque(maxlen=80)))
                     raw=('<'+('You' if event['direction']=='out' else event['name'])+'> '+event['text']).encode()
                     if event['direction']=='out':self.pending_out.pop(key,None)
-                    conv['lines'].append(raw);self.stamps[id(raw)]=time.strftime('%H:%M')
+                    conv['lines'].append(raw);self.stamps[id(raw)]=time.strftime('%H:%M', time.gmtime())
                     if (self.view!=view or self.review_view==view) and event['direction']=='in':self.unread[view]=self.unread.get(view,0)+1
                 self.draw();return
             # Legacy PM lines are isolated too; stable-ID replies require the opt-in event.
@@ -420,7 +434,7 @@ class Screen(MenuMixin, NavigationMixin):
                     if line.startswith(b'BLACKJACK | Hand complete:'):self.game_hands.pop(room,None)
                 elif line.startswith(b'* BLACKJACK '):self.game_details[room]=line[2:].decode()[:200]
                 self.logs.setdefault(room,deque(maxlen=80)).append(line)
-                self.stamps[id(line)]=time.strftime('%H:%M')
+                self.stamps[id(line)]=time.strftime('%H:%M', time.gmtime())
                 if len(self.stamps)>4096:self.stamps.pop(next(iter(self.stamps)))
                 if (self.view!=room or self.review_view==room) and line.startswith((b'<',b'* ')):self.unread[room]=self.unread.get(room,0)+1
             if self.menu_saving and line==b'Please slow down.':self.menu_saving=False;self.menu_error='Save not accepted yet. Retry or cancel.'
