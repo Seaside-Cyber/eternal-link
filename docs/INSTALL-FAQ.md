@@ -12,6 +12,10 @@ Use Mystic's `DD` action so it writes a fresh `DOOR.SYS`. The Windows lab opened
 
 Use a build checked on Windows with the required .NET Framework. The Windows lab hit this error with a build made under Mono. A Windows-native build passed `ELINKWIN.exe --self-test` and ran through the Mystic menu.
 
+### The local Mystic console shows codes like `[25;1H`
+
+Those are ANSI cursor and color commands. A Windows Mystic build needs to enable ANSI processing when it writes to a local Windows console. For remote calls, use an ANSI terminal such as SyncTERM and test the door from the caller menu. Windows Mystic remains a lab build.
+
 ### Windows cannot decrypt the board key
 
 Use the door's hidden `--setup` prompt on the Windows machine that will run it. Windows protects the saved key for that machine. Copying a protected field from elsewhere, or typing the bare key into `token_protected`, can fail. Give only the door account, Administrators, and SYSTEM access to the private config.
