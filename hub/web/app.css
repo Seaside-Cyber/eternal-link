@@ -51,7 +51,7 @@ h1,h2,p {margin:0}
 .chat-footer a:hover {color:var(--pink)}
 .brand {font:bold 1.06rem var(--mono);display:flex;align-items:center;gap:.26rem;text-decoration:none;color:#fff;white-space:nowrap}
 .brand:hover,.accent {color:var(--cyan)}
-.brand-mark {display:grid;place-items:center;width:23px;height:23px;margin-right:.23rem;border:1px solid #709a9f;background:#102b35;color:var(--pink)}
+.brand-mark {display:block;width:24px;height:24px;margin-right:.23rem;image-rendering:pixelated}
 .section-name,.connection,.nav-heading,.people-head h2,.memo h2,.compose-tools #privacy {font:bold .75rem var(--mono)}
 .section-name {color:#d1e4e4;border-left:1px solid #6f9197;padding-left:.75rem}
 .connection {margin-left:auto;color:#d5e6e6;white-space:nowrap}
