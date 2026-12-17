@@ -13,8 +13,9 @@ If you run a BBS, we’d like to hear from you. Start with the [link key request
 | Synchronet on Linux | [0.9.4-preview.3](https://github.com/Seaside-Cyber/eternal-link/releases/tag/v0.9.4-preview.3) · [Install the POSIX door](docs/INSTALL-DOOR.md) |
 | Mystic on Linux | [0.9.4-preview.3](https://github.com/Seaside-Cyber/eternal-link/releases/tag/v0.9.4-preview.3) · [Configure the Mystic menu and wrapper](docs/INSTALL-DOOR.md) |
 | MajorBBS v10 on Windows | [0.9.3-preview.3](https://github.com/Seaside-Cyber/eternal-link/releases/tag/v0.9.3-preview.3) · [Install the matching module and companion](docs/INSTALL-MAJORBBS.md) |
+| Mystic on Windows 10 | [Download the Windows pilot and setup notes](https://eternalbbs.com/eternal-link/windows-mystic/) |
 
-Use the ZIP and checksum from the same release. For a pilot, expose the door to a test group first. Verify two callers, chat with another board, and check that quitting and disconnecting release both nodes. Synchronet callers have verified the current POSIX build at 24 and 25 rows. Linux Mystic sysops should run the same acceptance checks with their board’s menu and node files. Windows Mystic has passed the local console test. Its remote caller test and public package are pending.
+Use the ZIP and checksum from the same release. For a pilot, expose the door to a test group first. Verify two callers, chat with another board, and check that quitting and disconnecting release both nodes. Synchronet callers have verified the current POSIX build at 24 and 25 rows. Linux Mystic sysops should run the same acceptance checks with their board’s menu and node files. The Windows Mystic pilot passed the local console test. Remote Telnet acceptance is pending.
 
 ## Caller and sysop guides
 

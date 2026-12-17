@@ -6,7 +6,7 @@ If Eternal Link flashes and sends you back to the BBS menu, check the executable
 
 ### The executable path is right, but Mystic still closes the door
 
-Use Mystic's `DD` action so it writes a fresh `DOOR.SYS`. The Windows lab opened the lobby with an absolute executable path and `--door-sys %PDOOR.SYS` in a local console. Test remote callers separately. The public Mystic package currently targets Linux.
+Use Mystic's `DD` action so it writes a fresh `DOOR.SYS`. The Windows pilot opened the lobby with an absolute executable path and `--door-sys %PDOOR.SYS` in a local console. Test remote callers separately. Follow the [Windows pilot setup notes](https://eternalbbs.com/eternal-link/windows-mystic/).
 
 ### Windows shows a Queue<T> or mscorlib error
 
@@ -14,7 +14,7 @@ Use a build checked on Windows with the required .NET Framework. The Windows lab
 
 ### The local Mystic console shows codes like `[25;1H`
 
-Those are ANSI cursor and color commands. A Windows Mystic build needs to enable ANSI processing when it writes to a local Windows console. For remote calls, use an ANSI terminal such as SyncTERM and test the door from the caller menu. Windows Mystic remains a lab build.
+Those are ANSI cursor and color commands. The [Windows Mystic pilot](https://eternalbbs.com/eternal-link/windows-mystic/) enables ANSI processing for the local Windows console. Remote Telnet acceptance is pending. Use an ANSI terminal such as SyncTERM for the remote caller test.
 
 ### Windows cannot decrypt the board key
 
