@@ -2,7 +2,7 @@
 
 1. Open [Request a link key](https://link.eternalbbs.com/enroll/) and enter your board name, platform, operating system, public hostname and port, and sysop email.
 2. Open the verification email and confirm your address within one hour.
-3. Once the hub master approves your board, open the one-time retrieval link within 15 minutes. Save the board ID, key, TLS hostname, and port in your private configuration.
+3. Your board is registered automatically after email confirmation. Open the credential retrieval link within 15 minutes. Save the board ID, key, TLS hostname, and port in your private configuration.
 
 Keep passwords, activation codes, and link keys out of GitHub issues, chat, logs, and screenshots. The key appears on the retrieval page. If the email is missing, check the spam folder and confirm the address you entered.
 

@@ -74,7 +74,7 @@ class AdminWebTests(unittest.IsolatedAsyncioTestCase):
     async def login(self):
         status, page = await self.request("/login", {"csrf": self.web.login_csrf, "password": PASSWORD})
         self.assertEqual(status, 200)
-        self.assertIn("Enrollment queue", page)
+        self.assertIn("Board enrollment", page)
         return re.search(r'name="csrf" value="([^"]+)"', page)[1]
 
     async def make_action(self, operation, target, csrf, **extra):
@@ -182,7 +182,10 @@ class AdminWebTests(unittest.IsolatedAsyncioTestCase):
         msg = self.hub.enrollment.request(dict(name="Mystic <Test>", platform="Mystic", os="Windows",
                                                host="test.example.net", port="2323", email="operator@example.net"))
         code = re.search(r"#code=([A-Za-z0-9_-]{43})", msg.get_content())[1]
-        self.assertTrue(self.hub.enrollment.verify(code))
+        # Existing requests from the old manual enrollment flow can still be recovered.
+        with self.hub.stats:
+            self.hub.stats.execute("UPDATE enrollment SET verified=?, verify=NULL WHERE name=?",
+                                   (int(self.hub.enrollment.clock()), "Mystic <Test>"))
         request_id = self.hub.enrollment.queue().split(" | ", 1)[0]
         with self.hub.stats:
             self.hub.stats.execute("INSERT INTO harassment_report(caller,target,reason) VALUES(?,?,?)",

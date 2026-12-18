@@ -2,6 +2,13 @@
 
 Open the private portal through your SSH tunnel. The **Network controls** page shows current pauses and the connection log.
 
+## Board enrollment
+
+New boards register automatically when the sysop confirms their email address.
+The hub emails a single-use key retrieval link that expires in 15 minutes.
+Hub Master shows registered boards and any legacy requests awaiting a key.
+Use the board controls to issue a replacement, pause a board or revoke its key.
+
 ## Pause a board or the network
 
 - In **Board pauses**, choose the board and click **Pause**.

@@ -9,8 +9,8 @@ import sqlite3
 from urllib.parse import urlencode
 
 ACTIONS = {
-    "enrollment-approve": ("Approve request", "Email a one-time retrieval link to the verified sysop."),
-    "enrollment-reject": ("Reject request", "Remove this request from the approval queue."),
+    "enrollment-approve": ("Issue pending key", "Email a one-time retrieval link to the verified sysop."),
+    "enrollment-reject": ("Reject request", "Close this outstanding registration."),
     "enrollment-rotate": ("Email replacement key", "Invalidate the current key and disconnect this board’s callers."),
     "board-add": ("Create manual key", "Register a board and reveal its new key once."),
     "board-rotate": ("Replace manual key", "Invalidate the current key, disconnect this board’s callers, and reveal the replacement once."),
@@ -150,7 +150,7 @@ def dashboard(path, journal_path, callers, observed, relay):
     metrics = (
         ("Enabled boards", sum(row["enabled"] for row in boards)),
         ("Caller sessions now", sum(n for board, n in live_count.items() if board != "eternal-irc")),
-        ("Ready for review", len(ready)),
+        ("Pending legacy requests", len(ready)),
         ("New public reports to review", sum(r["seq"] not in reviewed for r in reports)),
         ("Room messages today", today["messages"]),
         ("IRC relay", {"up": "Connected", "down": "Disconnected"}.get(relay_state, "Unknown")),
@@ -171,9 +171,9 @@ def dashboard(path, journal_path, callers, observed, relay):
         if row["rejected"]:
             stage = status("Rejected")
         elif row["board"]:
-            stage = status("Approved", "good")
+            stage = status("Registered", "good")
         elif row["verified"]:
-            stage = status("Verified", "good")
+            stage = status("Verified · pending key", "warn")
         elif row in waiting:
             stage = status("Awaiting verification", "warn")
         else:
@@ -182,9 +182,9 @@ def dashboard(path, journal_path, callers, observed, relay):
         enrollment.append((f'<strong>{e(row["name"])}</strong><small>{e(row["id"])}</small>',
                            f'{e(row["platform"])} / {e(row["os"])}<small>{e(row["host"])}:{row["port"]}</small>',
                            e(row["email"]), utc(row["created"]), stage, options))
-    enrollment_table = table(("Board", "Platform and address", "Sysop email", "Requested", "Status", "Review"),
+    enrollment_table = table(("Board", "Platform and address", "Sysop email", "Requested", "Status", "Actions"),
                              enrollment, "No enrollment requests.")
-    enrollment_table += '<p>Approval emails the verified address a one-use link that expires in 15 minutes.</p>'
+    enrollment_table += '<p>New boards register automatically after email confirmation. Their one-use key retrieval link expires in 15 minutes. Issue pending keys here for legacy requests.</p>'
     board_rows = []
     now = int(datetime.now(timezone.utc).timestamp())
     for row in boards:
@@ -255,7 +255,7 @@ def dashboard(path, journal_path, callers, observed, relay):
                       for at, op, target in history]
     return "".join((
         section("overview", "Network overview", overview),
-        section("enrollment", "Enrollment queue", enrollment_table),
+        section("enrollment", "Board enrollment", enrollment_table),
         section("boards", "Linked boards", boards_view),
         section("reports", "Caller reports", table(("Report", "Filed", "Reporter", "Reported caller", "Reason", "Review", "Actions"),
                                                    report_rows, "No caller reports.")),

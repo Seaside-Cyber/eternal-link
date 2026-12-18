@@ -40,8 +40,9 @@ def options(values):
 
 
 def enrollment_form():
-    return f"""<p>Tell us where callers can find your BBS. We’ll email you a verification link before
-    the hub master reviews your request. If you already have a board ID, contact the hub master for a replacement key.</p>
+    return f"""<p>Tell us where callers can find your BBS. We’ll email you a verification link.
+    Once your email is confirmed, your board credentials are issued automatically.
+    If you already have a board ID, contact the hub master for a replacement key.</p>
     <form method="post" action="{ROOT}">
     <label>Board name<input name="name" required maxlength="72"></label>
     <label>BBS platform<select name="platform">{options(PLATFORMS)}</select></label>
@@ -100,7 +101,7 @@ class EnrollmentPage(BaseHTTPRequestHandler):
         elif self.path in {ROOT + "verify", ROOT + "retrieve"}:
             verify = self.path.endswith("/verify")
             title = "Verify your sysop email" if verify else "Retrieve your board key"
-            details = ("Your request will go to the hub master for review." if verify else
+            details = ("Confirm your email to register your board and receive your key retrieval link." if verify else
                        "Have your private configuration ready. This link works once.")
             self.page(200, title, f"""<p id="status">{details}</p><form method="post" action="{self.path}">
                 <input name="code" type="hidden"><button disabled>{title}</button></form>
@@ -137,16 +138,19 @@ class EnrollmentPage(BaseHTTPRequestHandler):
         except (OSError, ValueError):
             result = {"temporary": True}
         if result.get("temporary"):
-            self.page(503, "Enrollment is temporarily unavailable", "<p>Please try again later.</p>")
+            details = ("<p>Reopen the verification link from your email and try again shortly.</p>"
+                       if action == "verify" else "<p>Please try again later.</p>")
+            self.page(503, "Enrollment is temporarily unavailable", details)
         elif result.get("error"):
             self.page(400, "Check your input", f"<p>{html.escape(result['error'])}</p>" + enrollment_form())
         elif not result.get("ok"):
             self.page(410, "This link is expired or already used", f'<p><a href="{ROOT}">Start a new request</a> '
-                      'or contact the hub master for a replacement key.</p>')
+                      'or contact the hub master for a replacement key. If you already confirmed your email, '
+                      'check your inbox for the credential retrieval link.</p>')
         elif action == "request":
-            self.page(200, "Check your email", "<p>Use the verification link to put your request in the review queue.</p>")
+            self.page(200, "Check your email", "<p>Use the verification link to register your board automatically.</p>")
         elif action == "verify":
-            self.page(200, "Email confirmed", "<p>The hub master will review your request and email a retrieval link if approved.</p>")
+            self.page(200, "Email confirmed", "<p>Your board is registered. Check your email for your one-time credential retrieval link. It expires after 15 minutes.</p>")
         else:
             data = result["credentials"]
             lines = "\n".join(f"{label}  {data[field]}" for label, field in

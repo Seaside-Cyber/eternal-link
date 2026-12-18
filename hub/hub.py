@@ -264,11 +264,23 @@ class Hub(LoungeMixin,RoomsMixin,BoardKeysMixin):
             return False
 
     async def enrollment_connect(self, reader, writer):
+        pending_token = None
         try:
             raw = await asyncio.wait_for(reader.readline(), 5)
-            response, mail = self.enrollment.dispatch(json.loads(raw))
-            if not await self.enrollment_mail(mail):
+            request = json.loads(raw)
+            token = (request.get("code") if isinstance(request, dict)
+                     and request.get("action") == "verify" else None)
+            if isinstance(token, str) and token in self.enrollment.verifications_in_flight:
                 response = {"ok": False, "temporary": True}
+            else:
+                if isinstance(token, str):
+                    pending_token = token
+                    self.enrollment.verifications_in_flight.add(token)
+                response, mail = self.enrollment.dispatch(request)
+                if mail is not None and not await self.enrollment_mail(mail):
+                    response = {"ok": False, "temporary": True}
+                elif pending_token is not None and response.get("ok"):
+                    self.enrollment.finish_verification(pending_token)
             writer.write(json.dumps(response).encode("ascii") + b"\n")
             await asyncio.wait_for(writer.drain(), 5)
         except InvalidEnrollment as exc:
@@ -276,6 +288,8 @@ class Hub(LoungeMixin,RoomsMixin,BoardKeysMixin):
         except (OSError, ValueError, asyncio.TimeoutError):
             pass
         finally:
+            if pending_token is not None:
+                self.enrollment.verifications_in_flight.discard(pending_token)
             writer.close()
 
     async def enrollment_admin(self, command, target):

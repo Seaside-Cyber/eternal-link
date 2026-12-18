@@ -1,4 +1,5 @@
 """Email-verified board enrollment backed by the hub's board-key registry."""
+import base64
 import hashlib
 import hmac
 import re
@@ -46,6 +47,7 @@ class Enrollment:
             raise ValueError("Invalid enrollment endpoint or sender.")
         self.secret, self.origin = secret, origin
         self.hostname, self.port, self.sender, self.clock = hostname, port, sender, clock
+        self.verifications_in_flight = set()
         init_enrollment_tables(self.db)
 
     def email(self, address, purpose, token):
@@ -89,14 +91,55 @@ class Enrollment:
                                                  int(port), email, now, digest(token), now + VERIFY_TTL))
         return self.email(email, "verify", token)
 
+    def new_board_id(self, name):
+        stem = re.sub(r"[^a-z0-9]+", "-", name.lower()).strip("-")[:20].rstrip("-") or "bbs"
+        board = stem
+        prefix = stem[:15].rstrip("-")
+        while self.hub.board_registered(board):
+            board = f"{prefix}-{secrets.token_hex(2)}"
+        return board
+
     def verify(self, token):
         if not TOKEN.fullmatch(token):
-            return False
+            return False, None
         now = int(self.clock())
+        row = self.db.execute(
+            "SELECT id,email,name,board,claim FROM enrollment WHERE verify=? AND verify_until>? AND rejected IS NULL",
+            (digest(token), now)).fetchone()
+        if not row:
+            return False, None
+        request_id, email, name, board, claim = row
+        # The same verified email link produces the same claim on a mail-delivery retry.
+        claim_token = base64.urlsafe_b64encode(hmac.digest(
+            self.secret, f"eternal-link/auto-claim/v1:{token}".encode("ascii"), "sha256"
+        )).decode("ascii").rstrip("=")
+        claim_digest = digest(claim_token)
+        if board:
+            if not self.hub.board_enabled(board):
+                return False, None
+            if claim is None:
+                # The recipient already redeemed the key while delivery completion was pending.
+                return True, None
+            if claim != claim_digest:
+                # An administrator has since issued a different key.
+                return False, None
+            with self.db:
+                self.db.execute("UPDATE enrollment SET claim_until=? WHERE id=?",
+                                (now + CLAIM_TTL, request_id))
+        else:
+            board = self.new_board_id(name)
+            key = self.derive_key(board, claim_token)
+            with self.db:
+                self.hub.store_board_digest(board, digest(key))
+                self.db.execute(
+                    "UPDATE enrollment SET verified=?, board=?, claim=?, claim_until=? WHERE id=?",
+                    (now, board, claim_digest, now + CLAIM_TTL, request_id))
+            self.hub.board_key_changed(board)
+        return True, self.email(email, "retrieve", claim_token)
+
+    def finish_verification(self, token):
         with self.db:
-            return self.db.execute(
-                "UPDATE enrollment SET verified=?, verify=NULL WHERE verify=? AND verify_until>?",
-                (now, digest(token), now)).rowcount == 1
+            self.db.execute("UPDATE enrollment SET verify=NULL WHERE verify=?", (digest(token),))
 
     def queue(self):
         rows = self.db.execute(
@@ -125,11 +168,7 @@ class Enrollment:
             if not row:
                 raise InvalidEnrollment("No pending verified request with that ID.")
             request_id, email, name = row
-            stem = re.sub(r"[^a-z0-9]+", "-", name.lower()).strip("-")[:20].rstrip("-") or "bbs"
-            board = stem
-            prefix = stem[:15].rstrip("-")
-            while self.hub.board_registered(board):
-                board = f"{prefix}-{secrets.token_hex(2)}"
+            board = self.new_board_id(name)
         else:
             row = self.db.execute("SELECT id, email FROM enrollment WHERE board=?", (target,)).fetchone()
             if not row:
@@ -163,12 +202,13 @@ class Enrollment:
     def dispatch(self, request):
         if not isinstance(request, dict) or any(not isinstance(v, str) for v in request.values()):
             raise InvalidEnrollment("Invalid request.")
-        action = request.pop("action", "")
+        action = request.get("action", "")
         if action == "request":
             return {"ok": True}, self.request(request)
         token = request.get("code", "")
         if action == "verify":
-            return {"ok": self.verify(token)}, None
+            ok, mail = self.verify(token)
+            return {"ok": ok}, mail
         if action == "retrieve":
             credentials = self.retrieve(token)
             return {"ok": credentials is not None, "credentials": credentials}, None
