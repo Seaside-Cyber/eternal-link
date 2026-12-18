@@ -92,6 +92,23 @@ class HostTests(unittest.IsolatedAsyncioTestCase):
         self.hub.community.quiet.add('ansi');self.now+=601;self.hub.bot.tick()
         self.assertNotEqual(self.hub.bot.last_post['ansi'],self.now)
 
+    def test_gallery_rendered_in_existing_terminal_client(self):
+        sys.path.insert(0, str(Path(__file__).parents[1] / 'doors/stdio'))
+        from screen import Screen, CSI
+        from door import display
+        from host_content import ARCHIVE_ART
+        for key, (_, _, _, rows) in ARCHIVE_ART.items():
+            with self.subTest(work=key):
+                screen = Screen(lambda _: None, lambda line: display(line, True, 'cp437'))
+                screen.feed(b'CHANNELS | focus #ansi | #ansi')
+                for row in rows:
+                    screen.feed(('<'+BOT_NAME+'> '+row).encode('ascii'))
+                output = screen.transcript(53)
+                plain = CSI.sub(b'', b''.join(output))
+                self.assertNotIn(b':block:', plain)
+                self.assertTrue(b'\xdb' in plain or b'\xb1' in plain)
+                self.assertTrue(all(len(CSI.sub(b'', line))<=53 for line in output))
+
     def test_feed_validation_and_date_parsing(self):
         for value in ['http://example.org/rss','https://user:password@example.org/rss','https://example.org:8443/rss','https://example.org/rss#secret']:
             with self.assertRaises(ValueError):public_https(value)
