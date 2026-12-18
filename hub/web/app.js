@@ -8,14 +8,14 @@ const roomGuides = {
   '#retro': ['Retro Computing', 'Old computers and the things we still use.',
     'What’s on the workbench? Ask about a machine or tell us about one you miss.', 'Ask about first computers', 'What was your first computer?'],
   '#ansi': ['ANSI Art', 'Text-mode art and artpacks.',
-    'Found an artpack worth a look? Tell us who made it and where to find it.', 'Ask about ANSI art', 'What ANSI artist or art pack should I check out?'],
+    'Explore the shared gallery with !art list, then type !art followed by a work ID.', 'Ask about ANSI art', 'What ANSI artist or art pack should I check out?'],
   '#doors': ['Door Games', 'The games people still call in to play.',
     'Compare notes, find a game to try, or see who’s up for a round.', 'Ask what people play', 'What BBS game are you playing lately?'],
   '#majormud': ['MajorMUD', 'Find a party, compare builds, or ask about a quest.',
     'Looking for a group? Share your board, class, level, and where you want to hunt.', 'Start a party check',
     'Anyone up for a MajorMUD party? What board are you on, and what class and level are you playing?'],
   '#help': ['Help Desk', 'Get help with chatting, calling a BBS, or linking a board.',
-    'Tell us what you’re trying to do and which board or terminal you use.', 'Ask for help',
+    'Ask @Dialtone a basic troubleshooting question or tell us what you are trying to do.', 'Ask for help',
     'Could someone give me a hand with '],
   '#off-topic': ['Off Topic', 'A room for whatever else is on your mind.',
     'Working on something interesting? Tell us about it.', 'Start a conversation',
@@ -24,7 +24,7 @@ const roomGuides = {
 };
 const boardLabels = {
   'eternal-bbs': 'Eternal BBS', 'eternal-underground': 'Eternal Underground',
-  'web-guest': 'Web guest', 'eternal-irc': 'IRC relay'
+  'web-guest': 'Web guest', 'eternal-irc': 'IRC relay', 'eternal-link-bot': 'Channel services'
 };
 const roomPattern = /^#[a-z0-9-]{1,24}$/;
 const accountPattern = /^[a-z0-9-]{1,20}\/[a-z0-9_-]{1,24}$/;
@@ -109,6 +109,7 @@ function boardIdentity(board, platform, displayName) {
   const kind = (platform || '').toLowerCase();
   const software = board === 'web-guest' ? ['WEB', 'Browser guest']
     : board === 'eternal-irc' ? ['IRC', 'IRC relay']
+    : board === 'eternal-link-bot' ? ['BOT', 'Automated channel host']
     : kind.includes('synchronet') ? ['SB', 'Synchronet']
     : kind.includes('mystic') ? ['MY', 'Mystic']
     : kind.includes('majorbbs') || kind.includes('worldgroup') ? ['MB', platform]
@@ -144,6 +145,13 @@ function styled(element, value) {
   add(value.slice(cursor));
 }
 function drawMessage(event) {
+  if (event.type === 'art') {
+    const frame = node('figure', undefined, 'gallery-piece');
+    const imageLink = document.createElement('a'); imageLink.href = event.image; imageLink.target = '_blank'; imageLink.rel = 'noopener noreferrer';
+    const img = document.createElement('img'); img.src = event.image; img.alt = event.title; img.loading = 'lazy'; imageLink.append(img);
+    const caption = node('figcaption', event.title + ' · '); const source = node('a','Original artpack'); source.href = event.source; source.target = '_blank'; source.rel = 'noopener noreferrer'; caption.append(source);
+    frame.append(imageLink,caption); return frame;
+  }
   if (!event.name) {
     const element = node('p', undefined, 'activity ' + (event.type || ''));
     const movement = /^\* (.+@[a-z0-9-]+) (joined #[a-z0-9-]+|left(?: #[a-z0-9-]+)?)\.$/.exec(event.text);
@@ -304,8 +312,8 @@ function drawRoom() {
   if (room?.memo) styled($('memo'), room.memo);
   const members = room?.members || [];
   $('count').value = room ? String(room.count) : '';
-  const visibleCallers = members.filter(member => member.board !== 'eternal-irc');
-  const people = visibleCallers.concat(members.filter(member => member.board === 'eternal-irc'));
+  const visibleCallers = members.filter(member => !member.service && member.board !== 'eternal-irc');
+  const people = visibleCallers.concat(members.filter(member => member.service || member.board === 'eternal-irc'));
   const presenceNote = $('room-presence');
   const quiet = visibleCallers.every(member => member.id === state.own?.id || member.ghost || member.away);
   const more = room?.count > members.length;
@@ -314,13 +322,13 @@ function drawRoom() {
   const focused = $('roster').contains(document.activeElement) ? document.activeElement.dataset.member : '';
   $('roster').replaceChildren(...people.map(member => {
     const [handle, board] = splitName(member.name);
-    const person = button('', () => profile(member), 'person');
+    const person = button('', () => member.service ? send('!bot') : profile(member), 'person');
     const details = node('span');
     const self = member.id === state.own?.id;
     const relay = member.board === 'eternal-irc';
     details.append(node('strong', self ? handle + ' (you)' : handle), boardIdentity(board || member.board, member.platform, member.board_name));
     const presence = node('span', undefined, 'presence' + (member.ghost ? ' ghost' : member.away ? ' away' : ''));
-    presence.title = relay ? 'IRC relay' : member.ghost ? 'Parked' : member.away ? 'Away' : 'Online';
+    presence.title = member.service ? 'Automated channel operator' : relay ? 'IRC relay' : member.ghost ? 'Parked' : member.away ? 'Away' : 'Online';
     person.classList.toggle('relay', relay);
     person.dataset.member = member.id;
     person.append(avatar(handle, /underground/i.test(board)), details, presence);
@@ -416,6 +424,10 @@ function processUI(event) {
   } else if (event.type === 'room' && roomPattern.test(event.room)) {
     state.rooms.set(event.room, event);
     if (event.room === state.room) drawRoom();
+  } else if (event.type === 'art' && event.room === '#ansi' && state.joined.has(event.room) &&
+    /^https:\/\/eternalbbs\.com\/assets\/gallery\/(acid-the-rock|ice-matrix|blocktronics-awe|remorse-crt-jazz)\.png$/.test(event.image) &&
+    /^https:\/\/16colo\.rs\/pack\/[A-Za-z0-9._/-]+$/.test(event.source) && typeof event.title === 'string') {
+    appendEvent(event.room,{type:'art',title:event.title,image:event.image,source:event.source});
   } else if (event.type === 'pm' && accountPattern.test(event.peer)) {
     const key = 'pm:' + event.peer;
     state.peers.set(key, event.name);
@@ -663,9 +675,9 @@ $('games').addEventListener('click', () => commandPanel('Chat games', [
   ['Stand', '/blackjack stand'], ['Leave hand', '/blackjack leave'], ['Play points balance', '/blackjack points']
 ]));
 $('commands').addEventListener('click', () => commandPanel('Chat commands', state.own?.guest ? [
-  ['Open help', '/help']
+  ['Open help', '/help'], ['Talk to Dialtone','!bot'], ['A scene brief','!news'], ['Tell a joke','!joke'], ['ANSI gallery','!art list']
 ] : [
-  ['Open help', '/help'], ['Catch up on public chat', '/catchup'], ['Show mentions', '/mentions'],
+  ['Open help', '/help'], ['Talk to Dialtone','!bot'], ['A scene brief','!news'], ['Tell a joke','!joke'], ['ANSI gallery','!art list'], ['Catch up on public chat', '/catchup'], ['Show mentions', '/mentions'],
   ['Go to the IRC relay', '/join irc'], ['Show the room canvas', '/canvas']
 ]));
 $('mobile-channels').addEventListener('click', () => {state.mobileChannels = !state.mobileChannels;drawPanels();});

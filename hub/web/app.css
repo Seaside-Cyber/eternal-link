@@ -243,3 +243,8 @@ dialog h2 {font:bold .96rem var(--mono);color:#effafb}
 .install-app {display:block;margin-top:.65rem;font-size:.83rem}
 .format-palette {display:flex;flex-wrap:wrap;gap:.32rem}
 .format-palette button {min-width:36px}
+
+.gallery-piece {margin:.55rem 0 .8rem 4rem; border:1px inset #a5b8af; padding:.5rem; background:#101c22; color:#d8f2eb; font:.75rem var(--mono)}
+.gallery-piece img {display:block; max-width:100%; max-height:500px; width:auto; height:auto; margin:auto; image-rendering:pixelated}
+.gallery-piece figcaption {padding:.5rem .15rem; overflow-wrap:anywhere}
+.gallery-piece a {color:#76e4d6}

@@ -6,7 +6,7 @@ import tempfile
 import unicodedata
 
 MAX_ANNOUNCEMENT = 180
-DEFAULT_PATH = Path("/var/lib/eternal-link-admin/chat-announcement.txt")
+DEFAULT_PATH = Path("/var/lib/eternal-link-announcement/chat-announcement.txt")
 
 
 def normalize(text):
@@ -33,6 +33,7 @@ def save(path, text):
     try:
         with os.fdopen(fd, "w", encoding="utf-8") as temporary:
             temporary.write(text)
+            os.fchmod(temporary.fileno(), 0o644)  # Announcement is public content.
             temporary.flush()
             os.fsync(temporary.fileno())
         os.replace(name, target)

@@ -5,6 +5,7 @@ import re
 import secrets
 
 GUEST_BOARD = "web-guest"
+SERVICE_BOARD = "eternal-link-bot"
 GUEST_NAME_ERROR = "Use 1-24 letters, numbers, spaces, underscores or hyphens, starting with a letter or number."
 GUEST_NAME_TAKEN = "That name is already in use. Choose another or leave it blank for a guest name."
 
@@ -34,12 +35,13 @@ class BoardKeysMixin:
         return bool(row and row[0])
 
     def authenticate_board(self,board,key):
+        if board == SERVICE_BOARD:return False
         if not isinstance(key,str) or not key.isascii() or not 32<=len(key)<=256:return False
         row=self.stats.execute('SELECT digest,enabled FROM board_key WHERE board=?',(board,)).fetchone()
         return bool(row and row[1] and hmac.compare_digest(hashlib.sha256(key.encode()).hexdigest(),row[0]))
 
     def board_registered(self, board):
-        return board == GUEST_BOARD or self.stats.execute("SELECT 1 FROM board_key WHERE board=?", (board,)).fetchone() is not None
+        return board in (GUEST_BOARD,SERVICE_BOARD) or self.stats.execute("SELECT 1 FROM board_key WHERE board=?", (board,)).fetchone() is not None
 
     def store_board_digest(self, board, digest):
         self.stats.execute("INSERT OR REPLACE INTO board_key VALUES(?,?,1)", (board, digest))
@@ -54,8 +56,8 @@ class BoardKeysMixin:
 
     def board_key_admin(self,command,board):
         if command=='board-keys':return '\n'.join(name+': '+('enabled' if enabled else 'revoked') for name,enabled in self.stats.execute('SELECT board,enabled FROM board_key ORDER BY board'))
-        if board == GUEST_BOARD:
-            return "The Web Guest identity is reserved."
+        if board in (GUEST_BOARD,SERVICE_BOARD):
+            return "That service identity is reserved."
         if not re.fullmatch('[a-z0-9-]{1,20}',board):return 'Choose a board ID (1-20 lowercase letters, numbers or hyphens).'
         exists=self.board_registered(board)
         if command=='board-add' and exists:return 'Board exists. Use board-rotate to replace its key.'

@@ -25,12 +25,13 @@ import caller_help
 from board_keys import BoardKeysMixin, GUEST_BOARD, GUEST_NAME_TAKEN, guest_name
 from enrollment import Enrollment, InvalidEnrollment, init_enrollment_tables
 from audit_archive import PublicArchive
+from host_bot import Dialtone, BOT_BOARD, BOT_ID, BOT_NAME, ROOMS as BOT_ROOMS
 
 PUBLIC = BUILTINS
 GUEST_ROOMS = frozenset(PUBLIC) - {"irc"}
 GUEST_COMMANDS = {
     "/rooms", "/join", "/switch", "/part", "/channels", "/who", "/here", "/help", "/format",
-    "/me", "/wave", "/cheer", "/coffee", "/highfive", "/toast", "/salute",
+    "/me", "/wave", "/cheer", "/coffee", "/highfive", "/toast", "/salute", "/bot", "/art",
 }
 TRIVIA = (
     ("Which protocol traditionally uses TCP port 23?", "telnet"),
@@ -63,6 +64,7 @@ HELP = (
     "/canvas /canvas put X Y GLYPH /action list /action NAME [ID]",
     "/blackjack join BET /blackjack hit /blackjack stand /blackjack points",
     "/me TEXT /wave /coffee /trivia /answer TEXT /score /quit",
+    "Dialtone [BOT]: !bot !joke !topic !news !bbs !site !holiday | #ansi !art",
 )
 
 
@@ -137,6 +139,7 @@ class Hub(LoungeMixin,RoomsMixin,BoardKeysMixin):
         self.init_rooms()
         self.rounds = {}
         self.question = 0
+        self.bot = Dialtone(self)
 
     def count(self, caller, event):
         if getattr(caller, "web_guest", False):
@@ -177,6 +180,8 @@ class Hub(LoungeMixin,RoomsMixin,BoardKeysMixin):
 
     def admin(self, text):
         command, _, target = text.partition(" ")
+        if command in {"bot", "bot-master"}:
+            return self.bot.admin(command, target.strip())
         target = target.strip().lower()
         if command in {"pause-link", "resume-link"}:
             return self.network_control.command(command, target)
@@ -330,12 +335,15 @@ class Hub(LoungeMixin,RoomsMixin,BoardKeysMixin):
 
     def room_operator(self, caller, room):
         if self.community.operator(caller,{}) or self.board_room_operator(caller,room):return True
+        if room in BOT_ROOMS and room in self.public and self.bot.master(caller):return True
         row=self.stats.execute('SELECT owner FROM room_policy WHERE room=?',(room,)).fetchone()
         if row and row[0]==caller.id:return True
         if room in self.private and self.private[room][0]==caller.id:return True
         return self.stats.execute('SELECT 1 FROM room_acl WHERE room=? AND caller=? AND operator=1 AND banned=0',(room,caller.id)).fetchone() is not None
 
     def public_board_identity(self, board):
+        if board == BOT_BOARD:
+            return {"board": board, "board_name": "Eternal Link channel services", "platform": "Bot"}
         profile = self.profiles.get(board, {})
         enrollment = None
         if getattr(self, "enrollment", None) and (not profile.get("name") or not profile.get("platform")):
@@ -363,6 +371,8 @@ class Hub(LoungeMixin,RoomsMixin,BoardKeysMixin):
                     JOIN caller_profile ON caller_profile.id=ghost.caller WHERE ghost.room=? AND ghost.presence_until>unixepoch() ORDER BY ghost.caller''',(viewer.room,)):
                     if account not in self.online:
                         members.append(dict(name=handle,id=account,role='',ghost=True,away=False))
+            if self.bot.active(viewer.room):
+                members.insert(0,dict(name=BOT_NAME,id=BOT_ID,role='@',ghost=False,away=False,service=True))
             policy=self.stats.execute('SELECT owner FROM room_policy WHERE room=?',(viewer.room,)).fetchone()
             owner=policy[0] if policy else self.private.get(viewer.room,('',()))[0]
             operators=[r[0] for r in self.stats.execute('SELECT caller FROM room_acl WHERE room=? AND operator=1 AND banned=0 ORDER BY caller LIMIT 4',(viewer.room,))]
@@ -372,7 +382,7 @@ class Hub(LoungeMixin,RoomsMixin,BoardKeysMixin):
                 if board not in identities:
                     identities[board] = self.public_board_identity(board)
                 member.update(identities[board])
-                if moderates and not member['ghost']:
+                if moderates and not member['ghost'] and not member.get('service'):
                     controls = self.board_moderation.controls(viewer, member['id'])
                     if controls:
                         member['board_controls'] = controls
@@ -440,6 +450,7 @@ class Hub(LoungeMixin,RoomsMixin,BoardKeysMixin):
                 caller.send(event)
         self.channel_state(caller)
         if entered:self.entry_notice(caller)
+        if not joined:self.bot.entry(caller,room)
         caller.send(f"TYPE | #{room} | Message or /command. Enter for roster.")
         if room in self.public:
             self.social.canvas(caller, "", False)
@@ -527,6 +538,7 @@ class Hub(LoungeMixin,RoomsMixin,BoardKeysMixin):
         if (caller.id in self.muted or self.board_moderation.muted(caller.id)) and cmd not in {"/help", "/fun", "/rooms", "/who", "/boards", "/stats", "/join", "/score", "/mentions", "/profile", "/afk", "/back", "/catchup", "/ghost", "/status", "/look", "/users", "/find", "/switch", "/part", "/channels", "/settings", "/memo", "/topic", "/linkstatus", "/report", "/ignore", "/unignore", "/pmfind", "/pmopen", "/room", "/ops", "/web"}:
             caller.send("Your chat is muted.")
             return
+        if self.bot.command(caller,cmd,arg):return
         if cmd == "/format":
             caller.send("Color: {cyan}Hello{reset} | red green yellow blue magenta cyan white")
             caller.send("Symbols: :smile: :heart: :star: :music: :check: :block: :shade: :spark:")
@@ -713,6 +725,7 @@ class Hub(LoungeMixin,RoomsMixin,BoardKeysMixin):
             self.count(caller, "message")
             delivered=self.deliver_chat(room, f"<{caller.name}> {text}",caller)
             self.community.tag(caller, room, text, self.online, room in self.public,delivered)
+            self.bot.observe(caller,text)
 
     def private_message(self,caller,cmd,arg):
         if cmd=='/pmfind':
@@ -742,6 +755,8 @@ class Hub(LoungeMixin,RoomsMixin,BoardKeysMixin):
         else:caller.send(f'[PM to {peer.name}] {message}')
 
     def deliver_chat(self, room, line, sender=None, *, recipient=None, addressed=None):
+        if self.bot.active(room) and sender and not sender.id.startswith("eternal-irc/"):
+            self.bot.last_activity[room] = self.bot.clock()
         if room in self.public:
             self.social.record(room,line,sender.id if sender else '')
             if self.audit:self.audit.record(room,sender.id if sender else '',line)
@@ -933,6 +948,7 @@ class Hub(LoungeMixin,RoomsMixin,BoardKeysMixin):
             self.blackjack.snapshot(caller)
             if caller.ui:self.preference(caller)
             self.room_info()
+            self.bot.entry(caller,caller.room)
             while raw := await reader.readline():
                 if raw.startswith(b'/notice set '):
                     from gathering import notice_text
@@ -969,6 +985,8 @@ class Hub(LoungeMixin,RoomsMixin,BoardKeysMixin):
 async def run(config):
     host = config.get("host", "127.0.0.1")
     boards = config["boards"]
+    if BOT_BOARD in boards:
+        raise ValueError("The channel service board ID is reserved.")
     if (not boards or any(not re.fullmatch("[a-z0-9-]{1,20}", name)
                           or not token.isascii() or len(token) < 32 for name, token in boards.items())
             or len(set(boards.values())) != len(boards)):
@@ -996,6 +1014,7 @@ async def run(config):
             hub.expire_presence()
             hub.refresh_irc_routes()
             hub.network_control.expire()
+            hub.bot.tick()
             if archive and time.monotonic()-last_purge>=60:archive.purge();last_purge=time.monotonic()
             await asyncio.sleep(1)
     expiry=asyncio.create_task(expire_archive())
@@ -1041,6 +1060,7 @@ async def run(config):
                 await admin_server.wait_closed()
                 socket_path.unlink(missing_ok=True)
             expiry.cancel()
+            await hub.bot.close()
             if archive:archive.db.close()
             hub.stats.close()
 

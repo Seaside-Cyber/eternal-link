@@ -1,6 +1,6 @@
 # Eternal Link
 
-Eternal Link is chat for bulletin board systems. Callers on different boards can meet in the same rooms while keeping the handles and communities they already know. The web client opens those same rooms to anyone who wants to drop in.
+Eternal Link is chat for bulletin board systems. Callers on different boards can meet in the same rooms while keeping the handles and communities they already know. The web client opens those same rooms to anyone who wants to drop in. [Dialtone](docs/DIALTONE.md) is the optional retro-themed, configurable community host and channel service.
 
 [Open the web chat](https://link.eternalbbs.com/chat/) and choose **Chat as a guest**. Come by `#lobby`, ask for a hand in `#help`, or see who’s looking for a party in `#majormud`. Use the browser’s **Install** or **Add to Home Screen** option to keep chat handy.
 

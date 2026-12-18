@@ -16,7 +16,7 @@ import stat
 import time
 from urllib.parse import parse_qs, urlencode, urlsplit
 
-from announcement import read as read_announcement, save as save_announcement
+from announcement import DEFAULT_PATH, read as read_announcement, save as save_announcement
 from network_control import NETWORK, pause_minutes, read_network
 from relay_config import Route, SOURCE_ROOMS, read as read_relay, save as save_relay
 
@@ -94,12 +94,12 @@ def form_target(operation, target):
     return bool(re.fullmatch(pattern, target))
 
 
-def configure(server, socket_path, database, operator_db, password, relay_file=None):
+def configure(server, socket_path, database, operator_db, password, relay_file=None, announcement_file=None):
     server.socket_path = socket_path
     server.database = database
     server.operator_db = operator_db
     server.relay_file = relay_file
-    server.announcement_file = Path(operator_db).with_name("chat-announcement.txt")
+    server.announcement_file = announcement_file or Path(operator_db).with_name("chat-announcement.txt")
     server.authorization = b"Basic " + base64.b64encode(("hubmaster:" + password).encode())
     server.login_csrf = secrets.token_urlsafe(32)
     server.tickets = {}
@@ -152,7 +152,7 @@ class Dashboard(BaseHTTPRequestHandler):
         header = '<header class="top"><a href="/">ETERNAL LINK <span>HUB MASTER</span></a>'
         if session:
             links = "".join(f'<a href="/#{anchor}">{label}</a>' for anchor, label in NAV)
-            links += '<a href="/network">Network controls</a><a href="/announcement">Announcement</a>'
+            links += '<a href="/network">Network controls</a><a href="/announcement">Announcement</a><a href="/bot">Dialtone</a>'
             if self.server.relay_file:
                 links += '<a href="/relay">EternalIRC</a>'
             header += (f'<nav aria-label="Dashboard">{links}</nav><form method="post" action="/logout">'
@@ -227,6 +227,8 @@ class Dashboard(BaseHTTPRequestHandler):
                 self.page("Hub Master", '<p class="subheading">Eternal Link network administration</p>' + data, session)
             elif route.path == "/announcement":
                 self.announcement_page(session)
+            elif route.path == "/bot":
+                self.bot_page(session)
             elif route.path == "/network":
                 fields = self.fields(route.query, 2)
                 board, page = fields.get("board", ""), fields.get("page", "1")
@@ -280,6 +282,38 @@ class Dashboard(BaseHTTPRequestHandler):
             return
         journal(self.server.operator_db, "announcement update", "Browser chat")
         self.announcement_page(session, "Announcement saved." if text.strip() else "Announcement cleared.")
+
+    def bot_page(self, session, result=""):
+        call = lambda cmd: admin_call(self.server.socket_path, cmd)
+        status = call("bot status")
+        options = {
+            "on":"Enable Dialtone", "off":"Disable Dialtone", "auto":"Idle messages (on/off)", "greet":"Greetings (on/off)",
+            "interval":"Quiet interval (minutes)", "crowd":"Maximum active callers for idle prompts", "rooms":"Room list (comma separated)",
+            "add":"Add content (kind and text)", "remove":"Remove content ID", "list":"List content kind and page",
+            "sourceadd":"Add RSS/Atom HTTPS source", "sourceon":"Enable source ID", "sourceoff":"Disable source ID",
+            "sourceremove":"Remove source ID", "refresh":"Refresh feeds", "clearlearning":"Clear aggregate learning",
+            "say":"Post to room (room and text)", "brief":"Post news brief (room)"}
+        choices = "".join(f'<option value="{op}">{e(label)}</option>' for op,label in options.items())
+        summaries = {kind:call("bot list "+kind) for kind in ("sources","learning","news","holiday","joke","topic","site","greeting","bbs")}
+        lists = "".join(f'<details><summary>{e(kind.title())}</summary><pre>{e(value)}</pre></details>' for kind,value in summaries.items())
+        self.page("Dialtone community host", f"""
+          <section><h2>Status</h2><pre>{e(status)}</pre><p role="status">{e(result)}</p></section>
+          <section><h2>Host controls</h2><form method="post" action="/bot">{self.csrf_field(session)}
+          <label>Action<select name="op">{choices}</select></label>
+          <label>Value<input name="value" maxlength="220"></label><button>Apply</button></form>
+          <p>Content examples: <code>joke TEXT</code>, <code>topic lobby | TEXT</code>, <code>site DESCRIPTION | HTTPS_URL</code>, <code>news YYYY-MM-DD | HEADLINE | HTTPS_URL</code>, <code>holiday MM-DD | NAME | GREETING</code>, <code>greeting Hello {{name}}!</code>.</p>
+          <p>Sources use HTTPS RSS/Atom feeds. Only dated items from the last 45 days are eligible. The bot learns aggregate interests from a fixed vocabulary; it does not save conversations.</p></section>
+          <section><h2>Libraries (first ten per category)</h2>{lists}</section>""", session)
+
+    def bot_action(self, fields, session):
+        operation = fields.get("op", "")
+        value = fields.get("value", "").strip()
+        allowed = {"on","off","auto","greet","interval","crowd","rooms","add","remove","list","sourceadd","sourceon","sourceoff","sourceremove","refresh","clearlearning","say","brief"}
+        if operation not in allowed or len(value)>220 or any(not 32<=ord(c)<=126 for c in value):
+            raise ValueError("Invalid host control")
+        result = admin_call(self.server.socket_path, "bot "+operation+(" "+value if value else ""))
+        if operation != "list": journal(self.server.operator_db,"bot "+operation,"Dialtone")
+        self.bot_page(session, result)
 
     def network_page(self, session, selected, page):
         holds, boards, events, more = read_network(self.server.database, selected, page)
@@ -495,6 +529,8 @@ class Dashboard(BaseHTTPRequestHandler):
                 self.reply(303, location="/", cookie=f"{COOKIE}=; HttpOnly; SameSite=Strict; Path=/; Max-Age=0")
             elif self.path == "/announcement":
                 self.announcement_action(fields, session)
+            elif self.path == "/bot":
+                self.bot_action(fields, session)
             elif self.path == "/relay" and self.server.relay_file:
                 self.relay_action(fields, session)
             elif self.path == "/action":
@@ -587,6 +623,7 @@ def main():
     parser.add_argument("--password-file", required=True)
     parser.add_argument("--port", type=int, default=8788)
     parser.add_argument("--relay-file", type=Path)
+    parser.add_argument("--announcement-file", type=Path, default=DEFAULT_PATH)
     args = parser.parse_args()
     path = Path(args.password_file)
     info = path.stat()
@@ -598,7 +635,7 @@ def main():
     relay_file = args.relay_file or Path(args.operator_db).with_name("irc-relay.json")
     with HTTPServer(("127.0.0.1", args.port), Dashboard) as server:
         configure(server, args.socket, args.database, args.operator_db, password,
-                  relay_file if relay_file.is_file() else None)
+                  relay_file if relay_file.is_file() else None, args.announcement_file)
         server.serve_forever()
 
 
