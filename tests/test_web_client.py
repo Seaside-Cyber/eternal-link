@@ -144,5 +144,55 @@ class BrowserGatewayTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(guest.rooms, {'lobby'})
         self.assertFalse(self.hub.private)
 
+    async def test_optional_guest_name_and_collision(self):
+        self.hub.web_guest_secret = self.gateway.guest_secret = 'ab' * 32
+        for name in ('Guest@sync-lab', 'bad\nname', 'a' * 25, None):
+            status, _, _ = await self.request('/api/guest', {'guest_name': name})
+            self.assertEqual(status, 400)
+
+        # The hub checks the name even when a trusted gateway sends the handshake directly.
+        reader, writer = await asyncio.open_connection('127.0.0.1', self.port)
+        self.writers.append(writer)
+        writer.write(json.dumps({'web_guest': self.hub.web_guest_secret,
+                                 'guest_name': 'bad@name'}).encode() + b'\n')
+        await writer.drain()
+        self.assertIn(b'Use 1-24', await asyncio.wait_for(reader.readline(), 2))
+
+        status, body, _ = await self.request('/api/guest', {'guest_name': '  Retro Caller  '})
+        self.assertEqual(status, 200)
+        csrf = json.loads(body)['csrf']
+        guest = next(peer for peer in self.hub.online.values() if peer.web_guest)
+        self.assertEqual(guest.name, 'Retro Caller@web-guest')
+        self.assertFalse(self.hub.community.operator(guest, {}))
+        self.assertFalse(self.hub.stats.execute('SELECT 1 FROM caller_profile WHERE id=?', (guest.id,)).fetchone())
+        _, raw, _ = await self.request('/api/poll')
+        self.assertTrue(any('Retro Caller@web-guest' in line and '"guest": true' in line
+                            for line in json.loads(raw)['lines']))
+
+        remote, _ = await self.connect('mystic-lab', user='remote', alias='Observer')
+        await self.until(remote, b'ETERNAL LINK')
+        await self.request('/api/send', {'csrf': csrf, 'line': 'hello from Retro Caller'})
+        await self.until(remote, b'<Retro Caller@web-guest> hello from Retro Caller')
+        second = urllib.request.build_opener(urllib.request.HTTPCookieProcessor(CookieJar()))
+        status, body, _ = await self.request('/api/guest', {'guest_name': 'retro caller'}, opener=second)
+        self.assertEqual(status, 409)
+        self.assertIn('already in use', json.loads(body)['error'])
+
+        await self.request('/api/logout', {'csrf': csrf})
+        for _ in range(20):
+            if guest.id not in self.hub.online:
+                break
+            await asyncio.sleep(.05)
+        status, body, _ = await self.request('/api/guest', {'guest_name': 'Retro Caller'}, opener=second)
+        self.assertEqual(status, 200)
+        new_guest = next(peer for peer in self.hub.online.values() if peer.web_guest)
+        self.assertNotEqual(new_guest.id, guest.id)
+        await self.request('/api/logout', {'csrf': json.loads(body)['csrf']}, opener=second)
+        status, body, _ = await self.request('/api/guest', {'guest_name': '  '})
+        self.assertEqual(status, 200)
+        await asyncio.sleep(.05)
+        self.assertTrue(any(peer.name.startswith('Guest-') for peer in self.hub.online.values()))
+        await self.request('/api/logout', {'csrf': json.loads(body)['csrf']})
+
 
 if __name__=='__main__':unittest.main()

@@ -5,6 +5,19 @@ import re
 import secrets
 
 GUEST_BOARD = "web-guest"
+GUEST_NAME_ERROR = "Use 1-24 letters, numbers, spaces, underscores or hyphens, starting with a letter or number."
+GUEST_NAME_TAKEN = "That name is already in use. Choose another or leave it blank for a guest name."
+
+
+def guest_name(value):
+    """Validate the optional temporary display name; empty means auto-assign."""
+    if not isinstance(value, str) or any(not 32 <= ord(char) <= 126 for char in value):
+        raise ValueError(GUEST_NAME_ERROR)
+    name = value.strip(" ")
+    if name and not re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9 _-]{0,23}", name):
+        raise ValueError(GUEST_NAME_ERROR)
+    return name
+
 
 class BoardKeysMixin:
     def init_board_keys(self):

@@ -591,14 +591,16 @@ $('login').addEventListener('submit', async event => {
     $('login-error').hidden = false;
   } finally {event.submitter.disabled = false;$('guest').disabled = false;}
 });
-$('guest').addEventListener('click', async () => {
+$('guest-login').addEventListener('submit', async event => {
+  event.preventDefault();
   const button = $('login').querySelector('button[type="submit"],button');
   $('guest').disabled = true;
   button.disabled = true;
   $('login-error').hidden = true;
   try {
-    const result = await api('guest', {});
+    const result = await api('guest', {guest_name: $('guest-name').value});
     state.csrf = result.csrf;
+    $('guest-name').value = '';
     $('code').value = '';
     goOnline();
     poll(state.generation);

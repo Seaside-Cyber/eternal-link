@@ -1,5 +1,9 @@
 # Caller quick start
 
+In [web chat](https://link.eternalbbs.com/chat/), leave the guest name field blank
+for an automatic name, or choose an available temporary guest name. You can also
+bring your registered BBS handle using a one-time code from `/web`.
+
 Type a message and Enter. Empty Enter opens the roster; A shows network callers,
 O returns to the room. Tab switches public chat and the last PM view. `/pms` and
 `/back` are command fallbacks; private prompts name their recipient. `/quit`

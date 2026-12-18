@@ -19,6 +19,7 @@ import time
 from urllib.parse import urlsplit
 
 from announcement import DEFAULT_PATH, read as read_announcement
+from board_keys import GUEST_NAME_ERROR, GUEST_NAME_TAKEN, guest_name
 
 ASSETS = Path(__file__).with_name('web')
 
@@ -225,7 +226,7 @@ class Browser(BaseHTTPRequestHandler):
         if path == '/api/login':
             return self.login(data)
         if path == '/api/guest':
-            return self.guest()
+            return self.guest(data)
         key, session = self.session()
         if not session or not secrets.compare_digest(str(data.get('csrf','')),session.csrf):
             self.reply(403,{'error':'Session or control token invalid.'})
@@ -263,10 +264,15 @@ class Browser(BaseHTTPRequestHandler):
             self.server.attempts.append(now)
         self.connect_hub(dict(web_code=code))
 
-    def guest(self):
+    def guest(self, data):
         server = self.server
         if not server.guest_secret:
             self.reply(503, {'error':'Guest chat is unavailable right now.'})
+            return
+        try:
+            name = guest_name(data.get("guest_name", ""))
+        except ValueError as error:
+            self.reply(400, {'error': str(error)})
             return
         try:
             address = str(ipaddress.ip_address(self.headers.get('X-Real-IP', '') if server.secure
@@ -291,7 +297,7 @@ class Browser(BaseHTTPRequestHandler):
             self.reply(429, {'error':'Guest chat is at its connection limit. Try again shortly.'})
             return
         try:
-            self.connect_hub(dict(web_guest=server.guest_secret), guest_ip=address)
+            self.connect_hub(dict(web_guest=server.guest_secret, guest_name=name), guest_ip=address)
         finally:
             with server.lock:
                 server.guest_pending[address] -= 1
@@ -314,6 +320,11 @@ class Browser(BaseHTTPRequestHandler):
                 if len(initial) > 16384:
                     raise OSError()
             first_line = initial.split(b'\n', 1)[0]
+            if guest_ip and first_line in {GUEST_NAME_ERROR.encode("ascii"), GUEST_NAME_TAKEN.encode("ascii")}:
+                channel.close()
+                status = 409 if first_line == GUEST_NAME_TAKEN.encode("ascii") else 400
+                self.reply(status, {'error': first_line.decode("ascii")})
+                return
             if first_line in {b'Network paused. Please try again later.', b'Board paused. Please try again later.'}:
                 channel.close()
                 self.reply(503, {'error': first_line.decode('ascii')})

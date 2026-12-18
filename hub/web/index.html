@@ -38,8 +38,12 @@
     </section>
     <section class="login-card">
       <h2>Enter the lobby</h2>
-      <p class="guest-intro">Anyone can join the public rooms. We’ll give you a guest handle.</p>
-      <button id="guest" class="primary" type="button">Chat as a guest <span aria-hidden="true">↵</span></button>
+      <p class="guest-intro">Anyone can join the public rooms as a guest.</p>
+      <form id="guest-login">
+        <label for="guest-name">Guest name (optional)</label>
+        <input id="guest-name" type="text" maxlength="24" placeholder="Leave blank for a random name" autocomplete="off" spellcheck="false">
+        <button id="guest" class="primary" type="submit">Chat as a guest <span aria-hidden="true">↵</span></button>
+      </form>
       <p id="login-error" class="error" role="alert" hidden></p>
       <details>
       <summary>Use my BBS handle</summary>

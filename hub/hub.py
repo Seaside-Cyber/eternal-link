@@ -22,7 +22,7 @@ from network_control import NETWORK, NetworkControl
 from relay_config import read as read_relay_config
 from rooms import BUILTINS, RoomsMixin
 import caller_help
-from board_keys import BoardKeysMixin, GUEST_BOARD
+from board_keys import BoardKeysMixin, GUEST_BOARD, GUEST_NAME_TAKEN, guest_name
 from enrollment import Enrollment, InvalidEnrollment, init_enrollment_tables
 from audit_archive import PublicArchive
 
@@ -788,7 +788,25 @@ class Hub(LoungeMixin,RoomsMixin,BoardKeysMixin):
                     await writer.drain()
                     return
                 board, uid = GUEST_BOARD, "guest-" + secrets.token_hex(8)
-                alias, token = "Guest-" + uid[-8:].upper(), ""
+                try:
+                    alias = guest_name(hello.get("guest_name", ""))
+                except ValueError as error:
+                    self.network_control.record(GUEST_BOARD, "rejected", "Invalid guest name")
+                    writer.write(str(error).encode("ascii") + b"\n")
+                    await writer.drain()
+                    return
+                used_names = {peer.name.rsplit("@", 1)[0].casefold() for peer in self.online.values()}
+                if alias and alias.casefold() in used_names:
+                    self.network_control.record(GUEST_BOARD, "rejected", "Guest name already in use")
+                    writer.write(GUEST_NAME_TAKEN.encode("ascii") + b"\n")
+                    await writer.drain()
+                    return
+                if not alias:
+                    alias = "Guest-" + uid[-8:].upper()
+                    while alias.casefold() in used_names:
+                        uid = "guest-" + secrets.token_hex(8)
+                        alias = "Guest-" + uid[-8:].upper()
+                token = ""
             elif web_login:
                 code = hello.get("web_code")
                 if not isinstance(code,str) or not re.fullmatch(r"[A-Za-z0-9_-]{43}",code):
