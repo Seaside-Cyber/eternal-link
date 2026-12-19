@@ -687,9 +687,9 @@ $('games').addEventListener('click', () => commandPanel('Chat games', [
   ['Stand', '/blackjack stand'], ['Leave hand', '/blackjack leave'], ['Play points balance', '/blackjack points']
 ]));
 $('commands').addEventListener('click', () => commandPanel('Chat commands', state.own?.guest ? [
-  ['Open help', '/help'], ['Talk to Dialtone','!bot'], ['A scene brief','!news'], ['Tell a joke','!joke'], ['ANSI gallery','!art list']
+  ['Open help', '/help'], ['Talk to Dialtone','!bot'], ['World news','!news world'], ['BBS scene news','!news scene'], ['Tell a joke','!joke'], ['ANSI gallery','!art list']
 ] : [
-  ['Open help', '/help'], ['Talk to Dialtone','!bot'], ['A scene brief','!news'], ['Tell a joke','!joke'], ['ANSI gallery','!art list'], ['Catch up on public chat', '/catchup'], ['Show mentions', '/mentions'],
+  ['Open help', '/help'], ['Talk to Dialtone','!bot'], ['World news','!news world'], ['BBS scene news','!news scene'], ['Tell a joke','!joke'], ['ANSI gallery','!art list'], ['Catch up on public chat', '/catchup'], ['Show mentions', '/mentions'],
   ['Go to the IRC relay', '/join irc'], ['Show the room canvas', '/canvas']
 ]));
 $('mobile-channels').addEventListener('click', () => {state.mobileChannels = !state.mobileChannels;drawPanels();});

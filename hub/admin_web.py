@@ -314,7 +314,8 @@ class Dashboard(BaseHTTPRequestHandler):
             "on":"Enable Dialtone", "off":"Disable Dialtone", "auto":"Idle messages (on/off)", "greet":"Greetings (on/off)",
             "interval":"Quiet interval (minutes)", "crowd":"Maximum active callers for idle prompts", "rooms":"Room list (comma separated)",
             "add":"Add content (kind and text)", "remove":"Remove content ID", "list":"List content kind and page",
-            "sourceadd":"Add RSS/Atom HTTPS source", "sourceon":"Enable source ID", "sourceoff":"Disable source ID",
+            "ai":"Hosted mentor (on/off)", "aidaily":"Daily model reply limit (1-100)", "sourcecategory":"Change source category (ID CATEGORY)",
+            "sourceadd":"Add RSS/Atom source ([CATEGORY] HTTPS URL)", "sourceon":"Enable source ID", "sourceoff":"Disable source ID",
             "sourceremove":"Remove source ID", "refresh":"Refresh feeds", "clearlearning":"Clear aggregate learning",
             "say":"Post to room (room and text)", "brief":"Post news brief (room)"}
         choices = "".join(f'<option value="{op}">{e(label)}</option>' for op,label in options.items())
@@ -325,14 +326,14 @@ class Dashboard(BaseHTTPRequestHandler):
           <section><h2>Host controls</h2><form method="post" action="/bot">{self.csrf_field(session)}
           <label>Action<select name="op">{choices}</select></label>
           <label>Value<input name="value" maxlength="220"></label><button>Apply</button></form>
-          <p>Content examples: <code>joke TEXT</code>, <code>topic lobby | TEXT</code>, <code>site DESCRIPTION | HTTPS_URL</code>, <code>news YYYY-MM-DD | HEADLINE | HTTPS_URL</code>, <code>holiday MM-DD | NAME | GREETING</code>, <code>greeting Hello {{name}}!</code>.</p>
-          <p>Sources use HTTPS RSS/Atom feeds. Only dated items from the last 45 days are eligible. The bot learns aggregate interests from a fixed vocabulary; it does not save conversations.</p></section>
+          <p>Content examples: <code>joke TEXT</code>, <code>topic lobby | TEXT</code>, <code>site DESCRIPTION | HTTPS_URL</code>, <code>news [CATEGORY |] YYYY-MM-DD | HEADLINE | HTTPS_URL</code>, <code>holiday MM-DD | NAME | GREETING</code>, <code>greeting Hello {{name}}!</code>.</p>
+          <p>Sources use HTTPS RSS/Atom feeds. General news is eligible for seven days and scene news for 45 days. The hosted mentor uses explicitly addressed public messages, with caller identities removed and short-lived context. The daily limit counts requests, including failures. The bot stores only aggregate topic interests and usage counts.</p></section>
           <section><h2>Libraries (first ten per category)</h2>{lists}</section>""", session)
 
     def bot_action(self, fields, session):
         operation = fields.get("op", "")
         value = fields.get("value", "").strip()
-        allowed = {"on","off","auto","greet","interval","crowd","rooms","add","remove","list","sourceadd","sourceon","sourceoff","sourceremove","refresh","clearlearning","say","brief"}
+        allowed = {"on","off","auto","greet","interval","crowd","rooms","add","remove","list","sourceadd","sourcecategory","sourceon","sourceoff","sourceremove","refresh","clearlearning","say","brief","ai","aidaily"}
         if operation not in allowed or len(value)>220 or any(not 32<=ord(c)<=126 for c in value):
             raise ValueError("Invalid host control")
         result = admin_call(self.server.socket_path, "bot "+operation+(" "+value if value else ""))

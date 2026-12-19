@@ -7,6 +7,8 @@ import re
 import time
 
 import host_content as content
+from host_ai import Mentor, MAX_DAILY
+from urllib.parse import urlsplit
 from host_feed import clean, fetch_feed, public_https
 from rooms import BUILTINS
 
@@ -29,8 +31,19 @@ DEFAULT_FEEDS = (
     'https://www.telnetbbsguide.com/feed/',
     'https://github.com/SynchronetBBS/sbbs/releases.atom',
 )
-DEFAULTS = {'enabled': '0', 'auto': '1', 'greet': '1', 'interval': '10', 'crowd': '3', 'rooms': ','.join(ROOMS)}
-COMMANDS = {'!bot', '!joke', '!topic', '!news', '!bbs', '!site', '!holiday', '!art'}
+NEWS_CATEGORIES = ('world','science','technology','culture','sports','scene')
+WORLD_FEEDS = (
+    ('world','https://feeds.bbci.co.uk/news/world/rss.xml'),
+    ('world','https://www.pbs.org/newshour/feeds/rss/headlines'),
+    ('world','https://news.un.org/feed/subscribe/en/news/all/rss.xml'),
+    ('science','https://www.nasa.gov/feed/'),
+    ('science','https://feeds.bbci.co.uk/news/science_and_environment/rss.xml'),
+    ('technology','https://feeds.bbci.co.uk/news/technology/rss.xml'),
+    ('sports','https://feeds.bbci.co.uk/sport/rss.xml'),
+    ('culture','https://feeds.bbci.co.uk/news/entertainment_and_arts/rss.xml'),
+)
+DEFAULTS = {'enabled': '0', 'auto': '1', 'greet': '1', 'interval': '10', 'crowd': '3', 'rooms': ','.join(ROOMS), 'ai':'0', 'ai_daily':str(MAX_DAILY)}
+COMMANDS = {'!bot', '!joke', '!topic', '!news', '!events', '!bbs', '!site', '!holiday', '!art'}
 
 
 class Dialtone:
@@ -38,6 +51,7 @@ class Dialtone:
         self.hub, self.db, self.clock, self.today = hub, hub.stats, clock, today
         self.last_activity, self.last_post, self.last_greet, self.last_reply = {}, {}, {}, {}
         self.last_choice = {}
+        self.last_idle_prompt = {}
         self.next_feed = 0
         self.feed_task = None
         self.db.executescript('''
@@ -49,6 +63,8 @@ class Dialtone:
             CREATE TABLE IF NOT EXISTS bot_source(id INTEGER PRIMARY KEY, url TEXT UNIQUE NOT NULL, enabled INTEGER NOT NULL DEFAULT 1, last_check TEXT NOT NULL DEFAULT '', result TEXT NOT NULL DEFAULT '');
             CREATE TABLE IF NOT EXISTS bot_headline(source INTEGER NOT NULL, day TEXT NOT NULL, title TEXT NOT NULL, url TEXT NOT NULL, PRIMARY KEY(source,url));
         ''')
+        if 'category' not in {row[1] for row in self.db.execute('PRAGMA table_info(bot_source)')}:
+            self.db.execute("ALTER TABLE bot_source ADD COLUMN category TEXT NOT NULL DEFAULT 'scene'")
         with self.db:
             fresh = self.db.execute("SELECT 1 FROM bot_settings WHERE key='seeded'").fetchone() is None
             self.db.executemany('INSERT OR IGNORE INTO bot_settings VALUES (?,?)', DEFAULTS.items())
@@ -67,6 +83,21 @@ class Dialtone:
                     self.db.executemany("UPDATE bot_content SET text=? WHERE kind='greeting' AND topic='' AND url='' AND day='' AND text=?",
                                         ((new, old) for old, new in content.GREETING_UPDATES))
                 self.db.execute("INSERT INTO bot_settings VALUES ('dj_voice','1')")
+            if not self.db.execute("SELECT 1 FROM bot_settings WHERE key='participant_voice'").fetchone():
+                if not fresh:
+                    for (_, dj), welcome in zip(content.GREETING_UPDATES,content.PARTICIPANT_GREETINGS):
+                        self.db.execute("UPDATE bot_content SET text=? WHERE kind='greeting' AND topic='' AND url='' AND day='' AND text=?",(welcome,dj))
+                for room,prompts in content.GENERAL_TOPICS.items():
+                    for prompt in prompts:
+                        if not self.db.execute("SELECT 1 FROM bot_content WHERE kind='topic' AND topic=? AND text=?",(room,prompt)).fetchone():
+                            self.db.execute("INSERT INTO bot_content(kind,topic,text) VALUES ('topic',?,?)",(room,prompt))
+                for category,url in WORLD_FEEDS:
+                    if self.db.execute("SELECT 1 FROM bot_source WHERE url=?",(url,)).fetchone():
+                        self.db.execute("UPDATE bot_source SET category=? WHERE url=? AND category='scene'",(category,url))
+                    elif self.db.execute("SELECT count(*) FROM bot_source").fetchone()[0]<12:
+                        self.db.execute("INSERT INTO bot_source(url,category) VALUES (?,?)",(url,category))
+                self.db.execute("INSERT INTO bot_settings VALUES ('participant_voice','1')")
+        self.mentor = Mentor(self)
 
     def setting(self, key):
         return self.db.execute('SELECT value FROM bot_settings WHERE key=?', (key,)).fetchone()[0]
@@ -114,31 +145,54 @@ class Dialtone:
             return self.db.execute('SELECT text,url,day FROM bot_content WHERE kind=? ORDER BY id', (kind,)).fetchall()
         return self.db.execute('SELECT text,url,day FROM bot_content WHERE kind=? AND topic=? ORDER BY id', (kind,topic)).fetchall()
 
-    def segue(self, kind, message, intros):
-        """Introduce a segment without cutting off its content or URL."""
-        intro = self.choose('segue:'+kind, intros)
-        return f'{intro} {message}' if len(intro)+1+len(message) <= 280 else message
-
     def topic(self, room):
-        if room == 'lobby' and random.random() < .4:
+        if room == 'lobby' and random.random() < .2:
             ranked = self.db.execute('SELECT topic,score FROM bot_interest ORDER BY score DESC LIMIT 3').fetchall()
             if ranked:
                 room = random.choices([r[0] for r in ranked], weights=[min(r[1], 50) for r in ranked])[0]
         pick = self.choose('topic:'+room, self.items('topic', room) or self.items('topic','lobby'))
         prompt = pick[0] if pick else 'What is everyone working on today?'
-        return self.segue('topic',prompt,content.TOPIC_INTROS)
+        return prompt
 
-    def news(self):
-        today = self.today()
-        first = (today - timedelta(days=45)).isoformat()
-        last = today.isoformat()
-        manually = self.db.execute("SELECT day,text,url FROM bot_content WHERE kind='news' AND day BETWEEN ? AND ?", (first,last)).fetchall()
-        feeds = self.db.execute('SELECT h.day,h.title,h.url FROM bot_headline h JOIN bot_source s ON s.id=h.source WHERE s.enabled=1 AND h.day BETWEEN ? AND ?', (first,last)).fetchall()
-        items = sorted(set(manually + feeds), reverse=True)[:12]
-        pick = self.choose('news', items)
-        if not pick:
-            return 'Quiet at the news desk for now. For the latest scene news, tune to https://scene.eternalbbs.com/ or ask !site.'
-        return self.segue('news',f'Scene brief ({pick[0]}): {pick[1]} | {pick[2]}',content.NEWS_INTROS)
+    def news_items(self, category='all'):
+        today=self.today()
+        last=today.isoformat()
+        items=[]
+        for day,title,url,kind in self.db.execute("SELECT day,text,url,topic FROM bot_content WHERE kind='news' AND day<=?",(last,)):
+            items.append((day,title,url,kind if kind in NEWS_CATEGORIES else 'scene'))
+        items.extend(self.db.execute('SELECT h.day,h.title,h.url,s.category FROM bot_headline h JOIN bot_source s ON s.id=h.source WHERE s.enabled=1 AND h.day<=?',(last,)).fetchall())
+        return sorted({item for item in items if (category=='all' or item[3]==category)
+                       and item[0]>=(today-timedelta(days=45 if item[3]=='scene' else 7)).isoformat()},reverse=True)
+
+    def news(self, category='all'):
+        category=category.strip().lower() or 'all'
+        if category not in ('all',*NEWS_CATEGORIES):
+            return 'Choose !news world, science, technology, culture, sports, scene, or all.'
+        items=self.news_items(category)
+        if not items:
+            return 'I have no recent verified headlines in that category right now. Try another category with !news.'
+        if category=='all':
+            available=[kind for kind in NEWS_CATEGORIES if any(row[3]==kind for row in items)]
+            kind=self.choose('news-category',available)
+            items=[row for row in items if row[3]==kind]
+        day,title,url,kind=self.choose('news:'+category,items[:12])
+        label='Scene brief' if kind=='scene' else kind.title()+' news'
+        source=urlsplit(url).hostname or 'source'
+        prefix=f'{label} ({day}, {source}): '
+        if len(prefix)+len(url)+13>280: prefix=f'{label} ({day}): '
+        space=280-len(prefix)-3-len(url)
+        if space<5:return f'{label} ({day}) | {url}'
+        if len(title)>space: title=title[:max(1,space-3)].rstrip()+'...'
+        return f'{prefix}{title} | {url}'
+
+    def news_context(self, text):
+        # Give the model verified titles only for relevant current-affairs queries.
+        if not re.search(r'\b(news|today|current|recent|latest|happening|world|election|event|headline|war|sports)\b',text,re.I):return ''
+        words={w for w in re.findall(r'[a-z0-9]{4,}',text.lower()) if w not in {'what','news','today','world','about','current','latest','tell','happening','this','that','recent'}}
+        items=self.news_items('all')
+        ranking=sorted(items,key=lambda row:(len(words & set(re.findall(r'[a-z0-9]{4,}',row[1].lower()))),row[0]),reverse=True)
+        lines=[f'{day}, {urlsplit(url).hostname}: {title}' for day,title,url,_ in ranking[:3]]
+        return ' | '.join(lines)[:650]
 
     def holiday(self):
         now = self.today()
@@ -155,14 +209,16 @@ class Dialtone:
             if 0 <= (thanksgiving-now).days <= 14:
                 upcoming.append((thanksgiving,'Thanksgiving (US)','Happy Thanksgiving to our US callers. Grateful for every connection!'))
         if not upcoming:
-            return 'Nothing coming up on the studio calendar in the next two weeks. Any local traditions to share?'
+            return 'Nothing on my holiday calendar in the next two weeks. Any local traditions to share?'
         event, name, cheer = min(upcoming)
-        return cheer if event == now else f'A note from the studio calendar: {name} is coming up on {event:%b %d}. Any holiday plans or retro traditions?'
+        return cheer if event == now else f'{name} is coming up on {event:%b %d}. Any holiday plans or traditions?'
 
     def response(self, caller, question):
         lower = question.casefold()
         if re.search(r'\b(joke|funny|laugh)\b',lower): return self.feature('joke',caller.room)
-        if re.search(r'\b(news|headline|updates)\b',lower): return self.news()
+        if re.search(r'\b(news|headlines?|current events|world events)\b',lower):
+            category=next((kind for kind in NEWS_CATEGORIES if re.search(r'\b'+kind+r'\b',lower)), 'all')
+            return self.news(category)
         if re.search(r'\b(holiday|christmas|thanksgiving|halloween|new year)\b',lower): return self.holiday()
         if caller.room == 'help':
             for pattern, reply in content.HELP_RESPONSES:
@@ -171,30 +227,29 @@ class Dialtone:
         for pattern, replies in content.CONVERSATION:
             if re.search(pattern, lower): return self.choose('reply:'+pattern,list(replies))
         return self.choose('conversation', [
-            'The mic is yours. What got you interested in that?',
-            "Let's hear a little more from the caller. Is this an old favorite or a recent discovery?",
-            "Studio's listening. What happened next?",
-            "Sounds like we've got a story on the line. What do you like most about it?",
+            'Tell me a little more about that. What part interests you most?',
+            'I can see why that might be interesting. What would you like to explore?',
+            'That is worth talking about. What is your take on it?',
+            'I would like to hear more about that.',
         ])
 
-    def feature(self, kind, room):
+    def feature(self, kind, room, arg=''):
         if kind == 'topic': return self.topic(room)
-        if kind == 'news': return self.news()
+        if kind in ('news','events'): return self.news(arg or ('world' if kind=='events' else 'all'))
         if kind == 'holiday': return self.holiday()
         if kind in {'joke','site','bbs'}:
             item = self.choose(kind, self.items(kind))
-            if not item: return 'Nothing in that part of the studio library yet.'
+            if not item: return 'Nothing in that part of the library yet.'
             message = item[0] + (' | '+item[1] if item[1] else '')
-            intros = {'joke':content.JOKE_INTROS,'site':content.SITE_INTROS,'bbs':content.BOARD_INTROS}
-            return self.segue(kind,message,intros[kind])
-        return 'You are tuned to Dialtone, your automated Eternal Link host. The lines are open: !joke, !topic, !news, !bbs, !site, !holiday, or @Dialtone followed by a question.'
+            return message
+        return 'I am Dialtone, your automated chat companion. Ask me about any topic with @Dialtone. Try !news world, !events, !topic, !joke, !bbs, !site or !holiday.'
 
     def entry(self, caller, room):
         if not self.active(room) or self.quiet(room) or caller.id.startswith('eternal-irc/'):
             return
         now = self.clock()
         self.last_activity[room] = now
-        caller.send('Dialtone [BOT] on the air. Say @Dialtone hello or type !bot. Try !art in #ansi.')
+        caller.send('Dialtone [BOT] is here. Ask @Dialtone about any subject, or type !bot. Addressed questions may use a hosted model; omit private details.')
         if self.setting('greet') != '1' or now - self.last_post.get(room,-1e9) < 45:
             return
         # Guests can reconnect with new identities, so the room cooldown applies to all greetings.
@@ -218,10 +273,19 @@ class Dialtone:
             for topic in topics:
                 self.db.execute('INSERT INTO bot_interest VALUES (?,1) ON CONFLICT(topic) DO UPDATE SET score=min(score+1,10000)', (topic,))
         addressed = re.match(r'^@?dialtone(?:[:, ]+)(.*)$',text,re.I)
-        if addressed and self.answer_allowed(caller):
-            self.say(room,self.response(caller,addressed[1]))
+        if addressed:
+            if self.answer_allowed(caller):self.respond(caller,addressed[1])
         elif len(self.humans(room)) == 1 and ('?' in text or re.search(r'\b(hi|hey|hello|howdy|yo|good morning|good evening|anyone here|lonely)\b',text,re.I)) and self.answer_allowed(caller):
             self.say(room,self.response(caller,text))
+
+    def respond(self, caller, question):
+        lower=question.casefold()
+        if re.search(r'\b(joke|news|headlines?|current events|world events|holiday|christmas|thanksgiving|halloween|new year)\b',lower) and not re.search(r'\b(why|explain|think|opinion|meaning)\b',lower):
+            self.say(caller.room,self.response(caller,question));return
+        # Keep exact Eternal Link help directions grounded in the existing local guide.
+        if caller.room=='help' and re.search(r'\b(eternal link|door.sys|mystic setup|bbs key|link my bbs|install.*door|web code)\b',lower):
+            self.say(caller.room,self.response(caller,question));return
+        if not self.mentor.request(caller,question):self.say(caller.room,self.response(caller,question))
 
     def answer_allowed(self, caller):
         now = self.clock(); room = caller.room
@@ -276,7 +340,7 @@ class Dialtone:
                 if self.master(caller): caller.send('Bot master: /bot controls')
                 return True
             if op == 'chat':
-                if self.answer_allowed(caller): self.say(caller.room,self.response(caller,value))
+                if self.answer_allowed(caller): self.respond(caller,value)
                 return True
             if not self.master(caller):
                 caller.send('Only a designated Dialtone bot master may use those controls.');return True
@@ -286,7 +350,7 @@ class Dialtone:
                 if self.active(caller.room): self.art(caller,arg)
                 else: caller.send('Dialtone is unavailable in this room.')
             elif not self.active(caller.room): caller.send('Dialtone is unavailable in this room.')
-            elif self.answer_allowed(caller): self.say(caller.room,self.feature(cmd[1:],caller.room))
+            elif self.answer_allowed(caller): self.say(caller.room,self.feature(cmd[1:],caller.room,arg))
             return True
         return False
 
@@ -305,17 +369,19 @@ class Dialtone:
     def status(self):
         settings=', '.join(f'{key}={self.setting(key)}' for key in DEFAULTS)
         counts=', '.join(f'{kind}: {n}' for kind,n in self.db.execute('SELECT kind,count(*) FROM bot_content GROUP BY kind'))
-        return [f'Dialtone | {settings}', 'Library: '+counts, 'Bot masters: '+', '.join(row[0] for row in self.db.execute('SELECT caller FROM bot_master ORDER BY caller'))]
+        return [f'Dialtone | {settings}', 'Library: '+counts, 'Bot masters: '+', '.join(row[0] for row in self.db.execute('SELECT caller FROM bot_master ORDER BY caller')), self.mentor.status()]
 
     def manage(self, caller, op, value):
         if op == 'controls':
             for line in ('/bot status | /bot on | /bot off | /bot auto on|off | /bot greet on|off',
                          '/bot interval MINUTES | /bot crowd COUNT | /bot rooms lobby,retro,...',
+                         '/bot ai on|off | /bot aidaily 1-100 | !news world|science|technology|culture|sports|scene',
                          '/bot list KIND [PAGE] | /bot add KIND TEXT | /bot remove ID',
                          'Kinds: greeting, joke, topic, site, bbs, news, holiday, sources, learning',
-                         'topic: ROOM | TEXT; site: TEXT | HTTPS_URL; news: YYYY-MM-DD | HEADLINE | HTTPS_URL',
+                         'topic: ROOM | TEXT; site: TEXT | HTTPS_URL; news: [CATEGORY |] YYYY-MM-DD | HEADLINE | HTTPS_URL',
                          'holiday: MM-DD | NAME | GREETING; greeting may include {name}',
-                         '/bot sourceadd HTTPS_FEED | /bot sourceon ID | /bot sourceoff ID | /bot sourceremove ID',
+                         '/bot sourceadd [CATEGORY] HTTPS_FEED | /bot sourcecategory ID CATEGORY',
+                         '/bot sourceon ID | /bot sourceoff ID | /bot sourceremove ID',
                          '/bot refresh | /bot say ROOM TEXT | /bot brief ROOM | /bot clearlearning'):
                 caller.send(line)
             return
@@ -332,7 +398,11 @@ class Dialtone:
         value=value.strip()
         if op in ('on','off'):
             self.set('enabled','1' if op=='on' else '0'); self.hub.room_info();return ['Dialtone '+('enabled.' if op=='on' else 'disabled.')]
-        if op in ('greet','auto') and value in ('on','off'):
+        if op=='aidaily':
+            if not value.isdecimal() or not 1<=int(value)<=MAX_DAILY: raise ValueError('Choose 1-100 requests per UTC day.')
+            self.set('ai_daily',value);return ['Model replies per UTC day: '+value]
+        if op=='ai' and value=='on' and not self.mentor.provider:raise ValueError('Hosted model has not been configured by the server operator.')
+        if op in ('greet','auto','ai') and value in ('on','off'):
             self.set(op,'1' if value=='on' else '0');return [f'{op}: {value}']
         if op in ('interval','crowd'):
             maximum=120 if op=='interval' else 20; minimum=2 if op=='interval' else 1
@@ -345,14 +415,18 @@ class Dialtone:
         if op=='list':
             kind,_,page=value.partition(' ');aliases={'topics':'topic','jokes':'joke','sites':'site','greetings':'greeting','holidays':'holiday'};kind=aliases.get(kind,kind)
             offset=(max(1,int(page))-1)*10 if page.isdecimal() else 0
-            if kind=='sources': rows=self.db.execute('SELECT id,url,enabled,last_check,result FROM bot_source ORDER BY id LIMIT 10 OFFSET ?', (offset,)).fetchall()
+            if kind=='sources': rows=self.db.execute('SELECT id,category,url,enabled,last_check,result FROM bot_source ORDER BY id LIMIT 10 OFFSET ?', (offset,)).fetchall()
             elif kind=='learning': rows=self.db.execute('SELECT topic,score FROM bot_interest ORDER BY score DESC').fetchall()
             else: rows=self.db.execute('SELECT id,topic,day,text,url FROM bot_content WHERE kind=? ORDER BY id LIMIT 10 OFFSET ?', (kind,offset)).fetchall()
             return [' | '.join(str(v) for v in row if v!='') for row in rows] or ['No entries.']
         if op=='add':
             kind,_,raw=value.partition(' ');parts=[part.strip() for part in raw.split('|')];topic=url=day=''
             if kind=='topic' and len(parts)==2 and parts[0] in ROOMS: topic,text=parts
-            elif kind=='news' and len(parts)==3: day,text,url=parts;day=date.fromisoformat(day).isoformat();public_https(url)
+            elif kind=='news' and len(parts) in (3,4):
+                if len(parts)==4: topic,day,text,url=parts
+                else: day,text,url=parts
+                if topic and topic not in NEWS_CATEGORIES:raise ValueError('Choose a supported news category.')
+                day=date.fromisoformat(day).isoformat();public_https(url)
             elif kind=='holiday' and len(parts)==3: day,url,text=parts;day=date.fromisoformat('2000-'+day).strftime('%m-%d')
             elif kind=='site' and len(parts)==2: text,url=parts;public_https(url)
             elif kind in ('joke','greeting','bbs') and len(parts)==1: text=parts[0]
@@ -371,11 +445,19 @@ class Dialtone:
                     self.db.execute('DELETE FROM bot_headline WHERE source=?',(int(value),))
                 else: count=self.db.execute('UPDATE bot_source SET enabled=? WHERE id=?',(int(op=='sourceon'),int(value))).rowcount
             return ['Saved.' if count else 'Entry not found.']
+        if op=='sourcecategory':
+            source,_,category=value.partition(' ')
+            if not source.isdecimal() or category not in NEWS_CATEGORIES:raise ValueError('Use source ID and category: '+', '.join(NEWS_CATEGORIES))
+            with self.db: count=self.db.execute('UPDATE bot_source SET category=? WHERE id=?',(category,int(source))).rowcount
+            return ['Saved.' if count else 'Entry not found.']
         if op=='sourceadd':
+            category='scene'
+            if ' ' in value: category,value=value.split(' ',1)
+            if category not in NEWS_CATEGORIES:raise ValueError('Choose a supported news category.')
             public_https(value)
             with self.db:
                 if self.db.execute('SELECT count(*) FROM bot_source').fetchone()[0]>=12: raise ValueError('Maximum 12 feeds.')
-                self.db.execute('INSERT OR IGNORE INTO bot_source(url) VALUES (?)',(value,))
+                self.db.execute('INSERT OR IGNORE INTO bot_source(url,category) VALUES (?,?)',(value,category))
             self.next_feed=0;return ['Feed saved. It will be checked in the background.']
         if op=='refresh':
             if self.clock()<self.next_feed-1500: raise ValueError('Wait five minutes between feed refreshes.')
@@ -432,10 +514,12 @@ class Dialtone:
             if not self.active(room) or self.quiet(room) or not 0<len(humans)<=int(self.setting('crowd')):continue
             if room not in self.last_activity:self.last_activity[room]=now
             if now-max(self.last_activity[room],self.last_post.get(room,0)) < interval:continue
-            choices=['topic','topic','joke','site','bbs','news','holiday']
+            if self.last_idle_prompt.get(room,-1e9)>=self.last_activity[room]:continue
+            choices=['topic','topic','topic','news','news','holiday','joke'] if room in ('lobby','off-topic') else ['topic','topic','news','joke','site']
             kind=self.choose("idle:"+room,choices)
-            self.say(room,self.feature(kind,room))
+            if self.say(room,self.feature(kind,room)):self.last_idle_prompt[room]=now
 
     async def close(self):
+        await self.mentor.close()
         if self.feed_task and not self.feed_task.done():
             self.feed_task.cancel();await asyncio.gather(self.feed_task,return_exceptions=True)

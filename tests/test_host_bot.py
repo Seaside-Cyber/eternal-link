@@ -92,34 +92,75 @@ class HostTests(unittest.IsolatedAsyncioTestCase):
         self.hub.community.quiet.add('ansi');self.now+=601;self.hub.bot.tick()
         self.assertNotEqual(self.hub.bot.last_post['ansi'],self.now)
 
-    def test_dj_voice_migrates_only_stock_greetings(self):
+    def test_participant_voice_preserves_custom_greetings(self):
         from host_bot import Dialtone
-        from host_content import GREETING_UPDATES, JOKE_INTROS, JOKES, TOPIC_INTROS
+        from host_content import GREETING_UPDATES, PARTICIPANT_GREETINGS, JOKES
         db = self.hub.stats
-        (old, new), (deleted_old, deleted_new) = GREETING_UPDATES[:2]
+        old = GREETING_UPDATES[0][1]
+        new, deleted = PARTICIPANT_GREETINGS[:2]
         row = db.execute("SELECT id FROM bot_content WHERE text=?", (new,)).fetchone()[0]
         with db:
-            db.execute("DELETE FROM bot_settings WHERE key='dj_voice'")
+            db.execute("DELETE FROM bot_settings WHERE key='participant_voice'")
             db.execute("UPDATE bot_content SET text=? WHERE id=?", (old, row))
-            db.execute("DELETE FROM bot_content WHERE text=?", (deleted_new,))
+            db.execute("DELETE FROM bot_content WHERE text=?", (deleted,))
             db.execute("INSERT INTO bot_content(kind,text) VALUES ('greeting','My custom greeting, {name}!')")
             db.execute("UPDATE bot_settings SET value='15' WHERE key='interval'")
         updated = Dialtone(self.hub)
         self.assertEqual(db.execute("SELECT text FROM bot_content WHERE id=?", (row,)).fetchone()[0], new)
-        self.assertIsNone(db.execute("SELECT id FROM bot_content WHERE text IN (?,?)", (deleted_old, deleted_new)).fetchone())
+        self.assertIsNone(db.execute("SELECT id FROM bot_content WHERE text=?", (deleted,)).fetchone())
         self.assertIsNotNone(db.execute("SELECT id FROM bot_content WHERE text='My custom greeting, {name}!'").fetchone())
         self.assertEqual(updated.setting('interval'), '15')
         self.assertEqual(updated.setting('enabled'), '1')
-        joke = updated.feature('joke','lobby')
-        self.assertTrue(joke.startswith(JOKE_INTROS))
-        self.assertTrue(any(joke.endswith(item) for item in JOKES))
-        self.assertTrue(updated.topic('retro').startswith(TOPIC_INTROS))
-        long_link = 'https://example.org/'+'x'*250
-        self.assertEqual(updated.segue('site',long_link,('One for your bookmarks:',)), long_link)
+        self.assertIn(updated.feature('joke','lobby'), JOKES)
+        self.assertIn(updated.topic('retro'), [item[0] for item in updated.items('topic','retro')])
         with db:
             db.execute("UPDATE bot_content SET text=? WHERE id=?", (old,row))
         Dialtone(self.hub)
-        self.assertEqual(db.execute("SELECT text FROM bot_content WHERE id=?", (row,)).fetchone()[0],old)
+        self.assertEqual(db.execute("SELECT text FROM bot_content WHERE id=?", (row,)).fetchone()[0], old)
+
+    def test_news_category_and_freshness(self):
+        bot = self.hub.bot
+        self.assertEqual(bot.db.execute('SELECT count(*) FROM bot_source').fetchone()[0],12)
+        bot.change('add','news world | 2026-12-18 | World headline | https://example.org/today')
+        bot.change('add','news world | 2026-12-01 | Old headline | https://example.org/old')
+        bot.change('add','news science | 2026-12-19 | Future headline | https://example.org/tomorrow')
+        self.assertIn('World headline',bot.news('world'))
+        self.assertIn('https://example.org/today',bot.news('world'))
+        self.assertNotIn('Old headline',str(bot.news_items()))
+        self.assertNotIn('Future headline',str(bot.news_items()))
+        self.assertIn('no recent',bot.news('science'))
+        url='https://example.org/'+'x'*190
+        bot.change('add','news culture | 2026-12-18 | '+'x'*140+' | '+url)
+        item=bot.news('culture')
+        self.assertTrue(item.endswith(url)); self.assertLessEqual(len(item),280)
+
+    async def test_mentor_explicit_context_redaction_and_daily_limit(self):
+        class FakeProvider:
+            def __init__(self):self.calls=[]
+            def reply(self,text,history,news):
+                self.calls.append((text,history,news))
+                return 'Try practicing for ten minutes with a simple exercise.'
+        provider=FakeProvider()
+        self.hub.bot.mentor.provider=provider
+        self.hub.admin('bot ai on');self.hub.admin('bot aidaily 2')
+        r,w=await self.connect('one',name='Signal Keeper')
+        await self.send(w,'A normal conversation about cooking')
+        self.assertEqual(provider.calls,[])
+        self.now+=13
+        await self.send(w,'@Dialtone how do I start learning painting?')
+        await self.until(r,b'Try practicing for ten minutes')
+        self.assertEqual(provider.calls[0][1],[])
+        self.now+=13
+        await self.send(w,'@Dialtone I am Signal Keeper and can email test@example.org. How about ten minutes?')
+        await self.until(r,b'Try practicing for ten minutes')
+        text,history,news=provider.calls[1]
+        self.assertNotIn('test@example.org',text)
+        self.assertNotIn('Signal Keeper',text)
+        self.assertEqual(len(history),2)
+        self.assertEqual(self.hub.bot.mentor.used(),2)
+        self.now+=13
+        await self.send(w,'@Dialtone another question about painting?')
+        self.assertEqual(len(provider.calls),2)
 
     def test_gallery_rendered_in_existing_terminal_client(self):
         sys.path.insert(0, str(Path(__file__).parents[1] / 'doors/stdio'))

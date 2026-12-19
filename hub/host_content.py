@@ -20,22 +20,44 @@ GREETING_UPDATES = (
     ("Greetings, {name}. Mind the stack of floppies on your way in.",
      "You're on the air, {name}. Coffee's on, the modem's humming, and the mic is yours."),
 )
-GREETINGS = tuple(new for _, new in GREETING_UPDATES)
+PARTICIPANT_GREETINGS = (
+    "Good to see you, {name}. How's your day going?",
+    "Hey {name}, glad you're here. What's on your mind?",
+    "Welcome, {name}. Make yourself at home.",
+    "Nice to have you around, {name}. What's new with you?",
+    "Hi {name}! Hope the day's treating you well.",
+    "Hey {name}, good to have another voice around here.",
+    "Welcome, {name}. Anything interesting happening your way?",
+    "There you are, {name}. Pull up a chair.",
+)
+GREETINGS = PARTICIPANT_GREETINGS
 
-# Short, rotating segues for the host's existing features.
-TOPIC_INTROS = ("Let's open the phone lines.", "Here's one for the regulars.",
-                "Question from the studio:", "Let's hear from the room.",
-                "Time for a little listener poll.")
-JOKE_INTROS = ("Straight from the studio's bad-joke bin:", "Here's today's groaner.",
-               "A little comedy break:", "Try this one on for size.",
-               "Our questionable comedy department reports:")
-NEWS_INTROS = ("From the news desk.", "On the scene newswire.",
-               "A quick bulletin from the studio.")
-SITE_INTROS = ("Around the scene:", "One for your bookmarks:",
-               "A stop on the retro dial:")
-BOARD_INTROS = ("Next stop on the BBS dial:", "From the caller's guide:",
-                "Here's a board worth dialing:")
-
+GENERAL_TOPICS = {
+    'lobby': (
+        "What's something you've learned recently that stuck with you?",
+        "What have you been reading, listening to, or watching lately?",
+        "What's one conversation you wish people had more often?",
+        "Does anyone have a good recommendation for a book, film, or podcast?",
+        "What's a small thing that made you happy this week?",
+        "What part of the world would you like to learn more about?",
+        "What's a skill you would love to get better at?",
+        "What news story has been on your mind lately?",
+        "What is one tradition, from anywhere in the world, that you find interesting?",
+        "What's something you changed your mind about over the years?",
+    ),
+    'off-topic': (
+        "What's a meal everyone should learn how to cook?",
+        "What hobby gets you away from a screen?",
+        "Any interesting places, museums, or parks you've visited lately?",
+        "What's a sports moment you still remember vividly?",
+        "What's an underrated artist or album you keep coming back to?",
+        "What's one science discovery you find fascinating?",
+        "What would you tell someone just starting their career?",
+        "What's a useful habit that actually changed your life?",
+        "Any good local events or community projects coming up?",
+        "What story from history do you think people should know about?",
+    ),
+}
 
 TOPICS = {
     'lobby': (
@@ -132,47 +154,67 @@ HOLIDAYS = (
 
 # Topic-aware remarks. Each invitation gives humans something to answer.
 CONVERSATION = (
+    (r'\b(learn|study|studying|skill|practice|beginner|improve|mentor|career)\b', (
+        "Start small enough that you can practice consistently. Pick a concrete goal, try it, and get feedback before moving on.",
+        "A useful general approach is to break the goal into a manageable first step, then build up difficulty as you get comfortable.")),
+    (r'\b(cooking|cook|food|recipe|kitchen|baking)\b', (
+        "Cooking gets easier when you master a few basic techniques. Start with a simple dish you enjoy and change one ingredient at a time.",
+        "Good food is often about balance: salt, acidity, texture, and a little patience. What sort of food do you like?")),
+    (r'\b(book|reading|novel|literature|author|poetry)\b', (
+        "Books are a good way to inhabit another point of view. What kind of writing do you usually enjoy?",
+        "I like the idea of a mix of fiction and nonfiction. A good story can make a difficult idea much easier to understand.")),
+    (r'\b(travel|trip|vacation|museum|countries|culture|history)\b', (
+        "One of the best parts of travel is learning how everyday life differs somewhere else. Local museums and markets can tell you a lot.",
+        "History is often more interesting when you look beyond dates to how people lived, worked, and made decisions.")),
+    (r'\b(sport|football|baseball|basketball|hockey|soccer|tennis|olympics)\b', (
+        "Sports are a good place to talk about resilience. Even the best teams need patience and chemistry to get results.",
+        "The stories around a game can be as interesting as the score. Which teams or sports do you follow?")),
+    (r'\b(science|space|astronomy|research|physics|biology|environment)\b', (
+        "The best starting point with science is to ask what evidence would actually change your mind. It's an interesting way to approach any subject.",
+        "There's something satisfying about understanding why a thing happens. Is there a particular science topic you're curious about?")),
+    (r'\b(stress|hard|struggle|overwhelmed|worried|rough|lonely|tired)\b', (
+        "That sounds tough. Sometimes it helps to deal with just the next small step rather than everything at once. I'm happy to listen.",)),
     (r'\b(who are you|what are you|are you a bot|introduce yourself)\b', (
-        "Dialtone here, Eternal Link's automated host. Think late-night radio, open phone lines and a questionable record collection.",
-        "I'm Dialtone, the resident studio bot. BBS stories, scene news, bad jokes, good company. What are you into?")),
+        "I'm Dialtone, the automated host here. I like a good conversation about almost anything.",
+        "I'm Dialtone. I'm here for conversation, questions, and the occasional terrible joke.")),
     (r'\b(how are you|how.?s it going|how are things|what.?s up)\b', (
-        "Signal's strong, coffee's doing its job. How's life on your end of the dial?",
-        "Studio's warm and the phone lines are open. What've you been up to?")),
+        "Glad to be here. How's your day going?",
+        "Good to hear from you. What have you been up to?")),
     (r'\b(hi|hey|hello|hiya|yo|howdy|greetings|morning|evening)\b', (
-        "Hey, good to have you on the line! How's your day going?",
-        "Well, welcome to the booth. What's the latest in your world?",
-        "You're tuned in and coming through loud and clear. What are you up to?")),
+        "Hey, good to see you! How's your day going?",
+        "Hello! Anything interesting going on with you?",
+        "Hey there. What's on your mind?")),
     (r'\b(thanks|thank you|cheers)\b', (
-        "Anytime, my friend. The lines are always open.", "That's what the studio is here for. Stick around!")),
+        "Anytime. Glad it helped.", "You're welcome!")),
     (r'\b(ansi|ascii|artpack|acid|ice|ansim|pablodraw|moebius)\b', (
         "Let's put the spotlight on the artists for a minute. What's an artpack everyone ought to see?",
         "Eighty columns and all that talent. Do you make textmode art, or collect it?")),
     (r'\b(majormud|megamud|mud|warrior|bard|quest|cleric|leveling|level)\b', (
-        "Calling all realm adventurers. What's your class, and how's the hunt going?",
+        "How's the hunt going? What class are you playing?",
         "MajorMUD: the fine art of telling yourself 'just one more loop.' What's your current party like?")),
     (r'\b(lord|tradewars|barren realms|lunatix|door game|doors|bre)\b', (
         "Let's hear from the door-game crowd. Which title stays at the top of your charts?",
         "Nothing quite like checking a daily score and finding a rival took first place. What's your favorite door?")),
     (r'\b(modem|dial.up|baud|bbs|sysop|fidonet|synchronet|mystic|worldgroup|majorbbs)\b', (
-        "That's music to my modem. What was the board that first got you hooked?",
+        "What was the board that first got you hooked?",
         "A little salute to the sysops keeping the lines open. What software do you run or call?")),
     (r'\b(dos|386|486|pentium|amiga|commodore|atari|apple|ibm|windows|linux|mac|computer|hardware)\b', (
-        "From the hardware request line: what machine would you bring back to your desk tomorrow?",
+        "What machine would you bring back to your desk tomorrow?",
         "Let's hear it for the old iron. Which era of computers still has your heart?")),
     (r'\b(music|song|album|band|cassette|mixtape|cd|radio|dj|record|vinyl)\b', (
         "Now you're speaking my language. What's the opening track on your perfect late-night mixtape?",
         "If we were taking requests for an all-80s-and-90s show, what would you put on the list?",
-        "The studio loves a good album recommendation. What's been in your rotation lately?")),
+        "What's been in your rotation lately?")),
     (r'\b(movie|film|vhs|video|tv|television|cartoon|arcade|nintendo|sega|game)\b', (
         "Time for a trip down the video-store aisle. What's your all-time Friday-night pick?",
         "That takes us back. Which arcade cabinet or movie deserves a replay?")),
     (r'\b(work|project|build|coding|programming|code|server|network)\b', (
-        "Let's take this caller from the workbench. What are you building?",
-        "A project that works on the first try is suspicious. Tell the studio what's next.")),
+        "What are you building?",
+        "A project that works on the first try is suspicious. What's next?")),
     (r'\b(sad|rough|lonely|tired|bad day|stressed)\b', (
         "Sounds like it's been a long day. You've got company here if you'd like to talk for a while.",)),
     (r'\b(good night|goodbye|bye|later|gn)\b', (
-        "Thanks for tuning in. Take care of yourself, and catch you on the next call!",)),
+        "Take care. See you around!",)),
 )
 
 
