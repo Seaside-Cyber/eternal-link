@@ -1,6 +1,6 @@
 # Dialtone, the Eternal Link host
 
-Dialtone lives in the hub and appears as an automated channel operator in enabled built-in public rooms. Callers on BBSes and the web use the same commands. There is no external AI service or separate board credential. The host uses era-themed conversation responses, an editable library, and aggregate topic frequencies to vary its prompts.
+Dialtone lives in the hub and appears as an automated channel operator in enabled built-in public rooms. Callers on BBSes and the web use the same commands. There is no external AI service or separate board credential. The host has a late-night 80s/90s radio DJ personality, with rotating on-air greetings and conversation segues, an editable library, and aggregate topic frequencies to vary its prompts. The personality refresh replaces only original stock greetings and keeps operator-written greetings, jokes, topics and scheduling settings.
 
 ## Callers
 

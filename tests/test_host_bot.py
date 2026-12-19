@@ -92,6 +92,35 @@ class HostTests(unittest.IsolatedAsyncioTestCase):
         self.hub.community.quiet.add('ansi');self.now+=601;self.hub.bot.tick()
         self.assertNotEqual(self.hub.bot.last_post['ansi'],self.now)
 
+    def test_dj_voice_migrates_only_stock_greetings(self):
+        from host_bot import Dialtone
+        from host_content import GREETING_UPDATES, JOKE_INTROS, JOKES, TOPIC_INTROS
+        db = self.hub.stats
+        (old, new), (deleted_old, deleted_new) = GREETING_UPDATES[:2]
+        row = db.execute("SELECT id FROM bot_content WHERE text=?", (new,)).fetchone()[0]
+        with db:
+            db.execute("DELETE FROM bot_settings WHERE key='dj_voice'")
+            db.execute("UPDATE bot_content SET text=? WHERE id=?", (old, row))
+            db.execute("DELETE FROM bot_content WHERE text=?", (deleted_new,))
+            db.execute("INSERT INTO bot_content(kind,text) VALUES ('greeting','My custom greeting, {name}!')")
+            db.execute("UPDATE bot_settings SET value='15' WHERE key='interval'")
+        updated = Dialtone(self.hub)
+        self.assertEqual(db.execute("SELECT text FROM bot_content WHERE id=?", (row,)).fetchone()[0], new)
+        self.assertIsNone(db.execute("SELECT id FROM bot_content WHERE text IN (?,?)", (deleted_old, deleted_new)).fetchone())
+        self.assertIsNotNone(db.execute("SELECT id FROM bot_content WHERE text='My custom greeting, {name}!'").fetchone())
+        self.assertEqual(updated.setting('interval'), '15')
+        self.assertEqual(updated.setting('enabled'), '1')
+        joke = updated.feature('joke','lobby')
+        self.assertTrue(joke.startswith(JOKE_INTROS))
+        self.assertTrue(any(joke.endswith(item) for item in JOKES))
+        self.assertTrue(updated.topic('retro').startswith(TOPIC_INTROS))
+        long_link = 'https://example.org/'+'x'*250
+        self.assertEqual(updated.segue('site',long_link,('One for your bookmarks:',)), long_link)
+        with db:
+            db.execute("UPDATE bot_content SET text=? WHERE id=?", (old,row))
+        Dialtone(self.hub)
+        self.assertEqual(db.execute("SELECT text FROM bot_content WHERE id=?", (row,)).fetchone()[0],old)
+
     def test_gallery_rendered_in_existing_terminal_client(self):
         sys.path.insert(0, str(Path(__file__).parents[1] / 'doors/stdio'))
         from screen import Screen, CSI

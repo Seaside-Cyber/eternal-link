@@ -62,6 +62,11 @@ class Dialtone:
                 self.db.executemany('INSERT INTO bot_content(kind,topic,text,url,day) VALUES (?,?,?,?,?)', items)
                 self.db.executemany("INSERT INTO bot_source(url) VALUES (?)", ((url,) for url in DEFAULT_FEEDS))
                 self.db.execute("INSERT INTO bot_settings VALUES ('seeded','1')")
+            if not self.db.execute("SELECT 1 FROM bot_settings WHERE key='dj_voice'").fetchone():
+                if not fresh:
+                    self.db.executemany("UPDATE bot_content SET text=? WHERE kind='greeting' AND topic='' AND url='' AND day='' AND text=?",
+                                        ((new, old) for old, new in content.GREETING_UPDATES))
+                self.db.execute("INSERT INTO bot_settings VALUES ('dj_voice','1')")
 
     def setting(self, key):
         return self.db.execute('SELECT value FROM bot_settings WHERE key=?', (key,)).fetchone()[0]
@@ -109,13 +114,19 @@ class Dialtone:
             return self.db.execute('SELECT text,url,day FROM bot_content WHERE kind=? ORDER BY id', (kind,)).fetchall()
         return self.db.execute('SELECT text,url,day FROM bot_content WHERE kind=? AND topic=? ORDER BY id', (kind,topic)).fetchall()
 
+    def segue(self, kind, message, intros):
+        """Introduce a segment without cutting off its content or URL."""
+        intro = self.choose('segue:'+kind, intros)
+        return f'{intro} {message}' if len(intro)+1+len(message) <= 280 else message
+
     def topic(self, room):
         if room == 'lobby' and random.random() < .4:
             ranked = self.db.execute('SELECT topic,score FROM bot_interest ORDER BY score DESC LIMIT 3').fetchall()
             if ranked:
                 room = random.choices([r[0] for r in ranked], weights=[min(r[1], 50) for r in ranked])[0]
         pick = self.choose('topic:'+room, self.items('topic', room) or self.items('topic','lobby'))
-        return pick[0] if pick else 'What is everyone working on today?'
+        prompt = pick[0] if pick else 'What is everyone working on today?'
+        return self.segue('topic',prompt,content.TOPIC_INTROS)
 
     def news(self):
         today = self.today()
@@ -125,8 +136,9 @@ class Dialtone:
         feeds = self.db.execute('SELECT h.day,h.title,h.url FROM bot_headline h JOIN bot_source s ON s.id=h.source WHERE s.enabled=1 AND h.day BETWEEN ? AND ?', (first,last)).fetchall()
         items = sorted(set(manually + feeds), reverse=True)[:12]
         pick = self.choose('news', items)
-        return (f'Scene brief ({pick[0]}): {pick[1]} | {pick[2]}' if pick else
-                'No recent dated headlines in my news desk. Browse scene news at https://scene.eternalbbs.com/ or ask !site.')
+        if not pick:
+            return 'Quiet at the news desk for now. For the latest scene news, tune to https://scene.eternalbbs.com/ or ask !site.'
+        return self.segue('news',f'Scene brief ({pick[0]}): {pick[1]} | {pick[2]}',content.NEWS_INTROS)
 
     def holiday(self):
         now = self.today()
@@ -143,9 +155,9 @@ class Dialtone:
             if 0 <= (thanksgiving-now).days <= 14:
                 upcoming.append((thanksgiving,'Thanksgiving (US)','Happy Thanksgiving to our US callers. Grateful for every connection!'))
         if not upcoming:
-            return 'No holiday on the next two-week calendar. Any local traditions to share?'
+            return 'Nothing coming up on the studio calendar in the next two weeks. Any local traditions to share?'
         event, name, cheer = min(upcoming)
-        return cheer if event == now else f'{name} is coming up on {event:%b %d}. Any holiday plans or retro traditions?'
+        return cheer if event == now else f'A note from the studio calendar: {name} is coming up on {event:%b %d}. Any holiday plans or retro traditions?'
 
     def response(self, caller, question):
         lower = question.casefold()
@@ -159,10 +171,10 @@ class Dialtone:
         for pattern, replies in content.CONVERSATION:
             if re.search(pattern, lower): return self.choose('reply:'+pattern,list(replies))
         return self.choose('conversation', [
-            'Tell me more. What got you interested in that?',
-            'Interesting! Is this something you used back in the day, or a recent discovery?',
-            'I am all ears, or at least all serial ports. What happened next?',
-            'That sounds like a story worth telling. What do you like most about it?',
+            'The mic is yours. What got you interested in that?',
+            "Let's hear a little more from the caller. Is this an old favorite or a recent discovery?",
+            "Studio's listening. What happened next?",
+            "Sounds like we've got a story on the line. What do you like most about it?",
         ])
 
     def feature(self, kind, room):
@@ -171,15 +183,18 @@ class Dialtone:
         if kind == 'holiday': return self.holiday()
         if kind in {'joke','site','bbs'}:
             item = self.choose(kind, self.items(kind))
-            return (item[0] + (' | '+item[1] if item[1] else '')) if item else 'The library is empty for now.'
-        return 'Hi! I am Dialtone, the automated chat host. Try !joke, !topic, !news, !bbs, !site, !holiday, or @Dialtone followed by a question.'
+            if not item: return 'Nothing in that part of the studio library yet.'
+            message = item[0] + (' | '+item[1] if item[1] else '')
+            intros = {'joke':content.JOKE_INTROS,'site':content.SITE_INTROS,'bbs':content.BOARD_INTROS}
+            return self.segue(kind,message,intros[kind])
+        return 'You are tuned to Dialtone, your automated Eternal Link host. The lines are open: !joke, !topic, !news, !bbs, !site, !holiday, or @Dialtone followed by a question.'
 
     def entry(self, caller, room):
         if not self.active(room) or self.quiet(room) or caller.id.startswith('eternal-irc/'):
             return
         now = self.clock()
         self.last_activity[room] = now
-        caller.send(f'Dialtone [BOT] is here. Say @Dialtone hello or type !bot. Try !art in #ansi.')
+        caller.send('Dialtone [BOT] on the air. Say @Dialtone hello or type !bot. Try !art in #ansi.')
         if self.setting('greet') != '1' or now - self.last_post.get(room,-1e9) < 45:
             return
         # Guests can reconnect with new identities, so the room cooldown applies to all greetings.

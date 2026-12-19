@@ -1,15 +1,41 @@
-"""Editable seed material for Switchboard, Eternal Link's community host."""
+"""Editable seed material for Dialtone, Eternal Link's radio-inspired community host."""
 
-GREETINGS = (
-    "Welcome aboard, {name}! The modem's warm and the coffee's questionable.",
-    "Hey {name}, pull up a terminal. What have you been dialing into lately?",
-    "Good to see you, {name}. No busy signal here tonight!",
-    "Incoming caller: {name}. Handshake complete. Glad you made it.",
-    "Welcome to the link, {name}. What's on your mind today?",
-    "{name} just found the best use for a perfectly good keyboard. Welcome!",
-    "Hey {name}! The virtual jukebox is running. What should be playing?",
-    "Greetings, {name}. Mind the stack of floppies on your way in.",
+# Exact matches allow existing installations to adopt the new house greetings
+# while leaving custom or deleted greetings in the operator's library alone.
+GREETING_UPDATES = (
+    ("Welcome aboard, {name}! The modem's warm and the coffee's questionable.",
+     "You're tuned to Eternal Link. {name}, you're on the line. How's the signal on your end?"),
+    ("Hey {name}, pull up a terminal. What have you been dialing into lately?",
+     "Hey {name}, pull up a chair by the studio. What boards have you been calling lately?"),
+    ("Good to see you, {name}. No busy signal here tonight!",
+     "Coming in loud and clear, {name}! The lines are open. What's happening in your corner of the dial?"),
+    ("Incoming caller: {name}. Handshake complete. Glad you made it.",
+     "Dialtone here, and we've got {name} on the line. Welcome to the show!"),
+    ("Welcome to the link, {name}. What's on your mind today?",
+     "Station ID: Eternal Link. Our newest caller is {name}. What's on your mind?"),
+    ("{name} just found the best use for a perfectly good keyboard. Welcome!",
+     "Hey {name}, glad you made it through the static. What's good in your part of the world?"),
+    ("Hey {name}! The virtual jukebox is running. What should be playing?",
+     "Welcome to the booth, {name}. If we could spin one record right now, what would you pick?"),
+    ("Greetings, {name}. Mind the stack of floppies on your way in.",
+     "You're on the air, {name}. Coffee's on, the modem's humming, and the mic is yours."),
 )
+GREETINGS = tuple(new for _, new in GREETING_UPDATES)
+
+# Short, rotating segues for the host's existing features.
+TOPIC_INTROS = ("Let's open the phone lines.", "Here's one for the regulars.",
+                "Question from the studio:", "Let's hear from the room.",
+                "Time for a little listener poll.")
+JOKE_INTROS = ("Straight from the studio's bad-joke bin:", "Here's today's groaner.",
+               "A little comedy break:", "Try this one on for size.",
+               "Our questionable comedy department reports:")
+NEWS_INTROS = ("From the news desk.", "On the scene newswire.",
+               "A quick bulletin from the studio.")
+SITE_INTROS = ("Around the scene:", "One for your bookmarks:",
+               "A stop on the retro dial:")
+BOARD_INTROS = ("Next stop on the BBS dial:", "From the caller's guide:",
+                "Here's a board worth dialing:")
+
 
 TOPICS = {
     'lobby': (
@@ -106,41 +132,49 @@ HOLIDAYS = (
 
 # Topic-aware remarks. Each invitation gives humans something to answer.
 CONVERSATION = (
-    (r'\b(hi|hey|hello|hiya|yo|howdy|greetings|morning|evening)\b', (
-        "Hey there! The room's open and the coffee's on. What are you up to?",
-        "Well, look who made the handshake. How's your day going?")),
+    (r'\b(who are you|what are you|are you a bot|introduce yourself)\b', (
+        "Dialtone here, Eternal Link's automated host. Think late-night radio, open phone lines and a questionable record collection.",
+        "I'm Dialtone, the resident studio bot. BBS stories, scene news, bad jokes, good company. What are you into?")),
     (r'\b(how are you|how.?s it going|how are things|what.?s up)\b', (
-        "All bits accounted for, thanks. Any fun projects on your workbench?",
-        "Uptime good, nostalgia levels dangerously high. How about you?")),
-    (r'\b(thanks|thank you|cheers)\b', ("Any time! That's what the switchboard is here for.", "Glad to help. Stay a while!")),
+        "Signal's strong, coffee's doing its job. How's life on your end of the dial?",
+        "Studio's warm and the phone lines are open. What've you been up to?")),
+    (r'\b(hi|hey|hello|hiya|yo|howdy|greetings|morning|evening)\b', (
+        "Hey, good to have you on the line! How's your day going?",
+        "Well, welcome to the booth. What's the latest in your world?",
+        "You're tuned in and coming through loud and clear. What are you up to?")),
+    (r'\b(thanks|thank you|cheers)\b', (
+        "Anytime, my friend. The lines are always open.", "That's what the studio is here for. Stick around!")),
     (r'\b(ansi|ascii|artpack|acid|ice|ansim|pablodraw|moebius)\b', (
-        "Textmode art has a magic of its own. What's an artpack everyone should see?",
-        "A whole scene built around 80 columns. How great is that? Do you draw, or collect?")),
+        "Let's put the spotlight on the artists for a minute. What's an artpack everyone ought to see?",
+        "Eighty columns and all that talent. Do you make textmode art, or collect it?")),
     (r'\b(majormud|megamud|mud|warrior|bard|quest|cleric|leveling|level)\b', (
-        "MajorMUD players know the fine art of 'just one more loop.' What class are you playing?",
-        "The best part of a realm is the people in it. Exploring solo or hunting with a party?")),
+        "Calling all realm adventurers. What's your class, and how's the hunt going?",
+        "MajorMUD: the fine art of telling yourself 'just one more loop.' What's your current party like?")),
     (r'\b(lord|tradewars|barren realms|lunatix|door game|doors|bre)\b', (
-        "Nothing builds character like finding out somebody beat your daily score. Which door is your favorite?",
-        "Door games are still excellent company. Have you played anything new lately?")),
+        "Let's hear from the door-game crowd. Which title stays at the top of your charts?",
+        "Nothing quite like checking a daily score and finding a rival took first place. What's your favorite door?")),
     (r'\b(modem|dial.up|baud|bbs|sysop|fidonet|synchronet|mystic|worldgroup|majorbbs)\b', (
-        "The sound of a handshake still feels like the start of an adventure. What board got you hooked?",
-        "Running a BBS is equal parts tinkering and hospitality. What software are you using?")),
+        "That's music to my modem. What was the board that first got you hooked?",
+        "A little salute to the sysops keeping the lines open. What software do you run or call?")),
     (r'\b(dos|386|486|pentium|amiga|commodore|atari|apple|ibm|windows|linux|mac|computer|hardware)\b', (
-        "Now we're speaking my language. What's the one machine you'd love to have on your desk again?",
-        "Half the fun used to be getting it working. What's your favorite hardware era?")),
-    (r'\b(music|song|album|band|cassette|mixtape|cd|radio)\b', (
-        "A mixtape was a serious commitment. What's the first track on yours?",
-        "I'll take a good album and a late-night terminal session. What's in your rotation?")),
+        "From the hardware request line: what machine would you bring back to your desk tomorrow?",
+        "Let's hear it for the old iron. Which era of computers still has your heart?")),
+    (r'\b(music|song|album|band|cassette|mixtape|cd|radio|dj|record|vinyl)\b', (
+        "Now you're speaking my language. What's the opening track on your perfect late-night mixtape?",
+        "If we were taking requests for an all-80s-and-90s show, what would you put on the list?",
+        "The studio loves a good album recommendation. What's been in your rotation lately?")),
     (r'\b(movie|film|vhs|video|tv|television|cartoon|arcade|nintendo|sega|game)\b', (
-        "That sounds like a solid Friday night in the 90s. What's your all-time favorite?",
-        "Remember when picking a rental was half the evening? What's worth revisiting?")),
+        "Time for a trip down the video-store aisle. What's your all-time Friday-night pick?",
+        "That takes us back. Which arcade cabinet or movie deserves a replay?")),
     (r'\b(work|project|build|coding|programming|code|server|network)\b', (
-        "A project that works on the first try is suspicious. What are you building?",
-        "The rabbit hole is officially open. What's the next milestone?")),
+        "Let's take this caller from the workbench. What are you building?",
+        "A project that works on the first try is suspicious. Tell the studio what's next.")),
     (r'\b(sad|rough|lonely|tired|bad day|stressed)\b', (
-        "Sounds like a long day. A little good company can help. Want to talk about it?",)),
-    (r'\b(good night|goodbye|bye|later|gn)\b', ("Catch you on the next call. Take care!",)),
+        "Sounds like it's been a long day. You've got company here if you'd like to talk for a while.",)),
+    (r'\b(good night|goodbye|bye|later|gn)\b', (
+        "Thanks for tuning in. Take care of yourself, and catch you on the next call!",)),
 )
+
 
 HELP_RESPONSES = (
     (r'\b(link|enroll|key|board key|connect.*board|install.*door)\b', "Sysops: request a key at https://link.eternalbbs.com/enroll/ and follow your platform's setup guide at https://eternalbbs.com/eternal-link/. Keep the key private."),
