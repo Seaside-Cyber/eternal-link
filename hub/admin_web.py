@@ -16,7 +16,8 @@ import stat
 import time
 from urllib.parse import parse_qs, urlencode, urlsplit
 
-from announcement import DEFAULT_PATH, read as read_announcement, save as save_announcement
+from announcement import (DEFAULT_PATH, FEATURED_CHANNELS, promotion_path, read_promotion, save_promotion,
+                          read as read_announcement, save as save_announcement)
 from network_control import NETWORK, pause_minutes, read_network
 from relay_config import Route, SOURCE_ROOMS, read as read_relay, save as save_relay
 
@@ -100,6 +101,7 @@ def configure(server, socket_path, database, operator_db, password, relay_file=N
     server.operator_db = operator_db
     server.relay_file = relay_file
     server.announcement_file = announcement_file or Path(operator_db).with_name("chat-announcement.txt")
+    server.promotion_file = promotion_path(server.announcement_file)
     server.authorization = b"Basic " + base64.b64encode(("hubmaster:" + password).encode())
     server.login_csrf = secrets.token_urlsafe(32)
     server.tickets = {}
@@ -257,31 +259,53 @@ class Dashboard(BaseHTTPRequestHandler):
 
     def announcement_page(self, session, result="", status=200):
         value = read_announcement(self.server.announcement_file)
-        self.page("Chat announcement", f"""
+        promotion = read_promotion(self.server.promotion_file)
+        channels = '<option value="">No featured channel</option>' + ''.join(
+            f'<option value="{channel}"{" selected" if promotion["channel"] == channel else ""}>#{channel}</option>'
+            for channel in FEATURED_CHANNELS)
+        self.page("Announcements", f"""
           <section class="confirmation">
-            <p>This message appears above the browser chat window. Clear it to hide the bar.</p>
+            <h2>In-browser chat announcement</h2>
+            <p>Shown above the connected chat window.</p>
             <form method="post" action="/announcement">
-              {self.csrf_field(session)}
+              {self.csrf_field(session)}<input type="hidden" name="target" value="chat">
               <label>Message <input type="text" name="message" maxlength="180" value="{e(value)}"></label>
-              <button name="op" value="save">Save announcement</button>
-              <button name="op" value="clear">Clear announcement</button>
+              <button name="op" value="save">Save chat announcement</button>
+              <button name="op" value="clear">Clear chat announcement</button>
             </form>
-            <p role="status">{e(result)}</p>
           </section>
+          <section class="confirmation">
+            <h2>Homepage promotion</h2>
+            <p>Shown on the web chat welcome page before a caller joins. Choose an optional public channel to feature.</p>
+            <form method="post" action="/announcement">
+              {self.csrf_field(session)}<input type="hidden" name="target" value="homepage">
+              <label>Message <input type="text" name="message" maxlength="180" value="{e(promotion['text'])}"></label>
+              <label>Featured channel <select name="channel">{channels}</select></label>
+              <button name="op" value="save">Save homepage promotion</button>
+              <button name="op" value="clear">Clear homepage promotion</button>
+            </form>
+          </section>
+          <p role="status">{e(result)}</p>
         """, session, status)
 
     def announcement_action(self, fields, session):
         operation = fields.get("op", "")
-        if operation not in {"save", "clear"}:
-            raise ValueError("Choose Save or Clear.")
+        target = fields.get("target", "chat")
+        if operation not in {"save", "clear"} or target not in {"chat", "homepage"}:
+            raise ValueError("Choose a banner and Save or Clear.")
+        text = fields.get("message", "") if operation == "save" else ""
+        channel = fields.get("channel", "") if operation == "save" else ""
         try:
-            text = fields.get("message", "") if operation == "save" else ""
-            save_announcement(self.server.announcement_file, text)
+            if target == "homepage":
+                save_promotion(self.server.promotion_file, text, channel)
+            else:
+                save_announcement(self.server.announcement_file, text)
         except ValueError as error:
             self.announcement_page(session, str(error), 400)
             return
-        journal(self.server.operator_db, "announcement update", "Browser chat")
-        self.announcement_page(session, "Announcement saved." if text.strip() else "Announcement cleared.")
+        journal(self.server.operator_db, "announcement update", "Homepage" if target == "homepage" else "Browser chat")
+        label = "Homepage promotion" if target == "homepage" else "Announcement"
+        self.announcement_page(session, label + (" saved." if text.strip() or channel else " cleared."))
 
     def bot_page(self, session, result=""):
         call = lambda cmd: admin_call(self.server.socket_path, cmd)

@@ -26,9 +26,9 @@ Filter by board to see accepted connections, disconnects, rejected attempts, pro
 
 Open **EternalIRC** to enable the relay or map a public Eternal Link room to a TLS server and IRC channel. Each mapping uses one nickname. Use distinct relay nicknames on the same server and port. The portal shows whether the relay is connected, and callers see a notice in mapped rooms.
 
-## Browser announcement
+## Web announcements
 
-Open **Announcement** to set or clear a short message above the browser chat window. The bar refreshes automatically.
+Open **Announcement** to manage two independent messages. **In-browser chat announcement** appears only while a caller is connected to web chat. **Homepage promotion** appears on the signed-out web chat welcome page and can feature a public room. Callers can select the featured room and then join it when they sign in. Save or clear either banner independently. Each refreshes automatically.
 
 ## Board moderators
 

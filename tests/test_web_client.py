@@ -57,6 +57,23 @@ class BrowserGatewayTests(unittest.IsolatedAsyncioTestCase):
         await asyncio.sleep(.05);self.assertNotIn('sync-lab/alice',self.hub.online)
         status,_,_=await self.request('/api/login',{'code':code});self.assertEqual(status,401)
 
+    async def test_banners_use_separate_public_files(self):
+        from pathlib import Path
+        from tempfile import TemporaryDirectory
+        from announcement import save, save_promotion, promotion_path
+        with TemporaryDirectory() as directory:
+            path = Path(directory)/"chat-announcement.txt"
+            self.gateway.announcement_file = path
+            self.gateway.promotion_file = promotion_path(path)
+            save(path, "Chat only")
+            status, raw, _ = await self.request('/api/homepage-promotion')
+            self.assertEqual((status,json.loads(raw)), (200,{"text":"", "channel":""}))
+            save_promotion(self.gateway.promotion_file, "Homepage only", "ansi")
+            status, raw, _ = await self.request('/api/homepage-promotion')
+            self.assertEqual((status,json.loads(raw)), (200,{"text":"Homepage only", "channel":"ansi"}))
+            status, raw, _ = await self.request('/api/announcement')
+            self.assertEqual((status,json.loads(raw)), (200,{"text":"Chat only"}))
+
     async def test_expiry_host_unauthenticated_and_assets(self):
         code=self.invite()
         self.assertNotIn(code,str(self.hub.stats.execute('SELECT * FROM web_invite').fetchall()))

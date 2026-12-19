@@ -18,7 +18,7 @@ import threading
 import time
 from urllib.parse import urlsplit
 
-from announcement import DEFAULT_PATH, read as read_announcement
+from announcement import DEFAULT_PATH, promotion_path, read_promotion, read as read_announcement
 from board_keys import GUEST_NAME_ERROR, GUEST_NAME_TAKEN, guest_name
 
 ASSETS = Path(__file__).with_name('web')
@@ -87,6 +87,7 @@ class Gateway(ThreadingHTTPServer):
         self.cookie_name = "__Secure-el_session" if self.secure else "el_session"
         self.guest_secret = guest_secret
         self.announcement_file = announcement_file
+        self.promotion_file = promotion_path(announcement_file)
         self.sessions = {}
         self.lock = threading.Lock()
         self.request_slots = threading.BoundedSemaphore(48)
@@ -192,6 +193,8 @@ class Browser(BaseHTTPRequestHandler):
             self.reply(200,(ASSETS/asset[0]).read_bytes(),asset[1])
         elif path == '/api/announcement':
             self.reply(200, {'text':read_announcement(self.server.announcement_file)})
+        elif path == '/api/homepage-promotion':
+            self.reply(200, read_promotion(self.server.promotion_file))
         elif path == '/api/poll':
             key, session = self.session()
             if not session:

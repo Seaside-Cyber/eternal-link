@@ -135,6 +135,27 @@ class AdminWebTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual((await self.request("/announcement", dict(op="clear",csrf=csrf)))[0], 200)
         self.assertEqual(path.read_text(), "")
 
+    async def test_homepage_promotion_is_independent_and_only_allows_public_channels(self):
+        from announcement import read_promotion
+        csrf = await self.login()
+        chat = dict(csrf=csrf, op="save", target="chat", message="In-chat message")
+        home = dict(csrf=csrf, op="save", target="homepage", message="Visit our retro room", channel="retro")
+        self.assertEqual((await self.request("/announcement", chat))[0], 200)
+        self.assertEqual((await self.request("/announcement", {**home,"csrf":"bad"}))[0], 403)
+        status, page = await self.request("/announcement", home)
+        self.assertEqual(status, 200)
+        self.assertIn("Homepage promotion saved.", page)
+        self.assertEqual(self.web.announcement_file.read_text(), chat["message"])
+        self.assertEqual(read_promotion(self.web.promotion_file), {"text":home["message"], "channel":"retro"})
+        self.assertEqual((await self.request("/announcement", {**home,"channel":"private-room"}))[0], 400)
+        self.assertEqual((await self.request("/announcement", {**home,"channel":"irc"}))[0], 400)
+        self.assertEqual((await self.request("/announcement", {**home,"op":"clear"}))[0], 200)
+        self.assertEqual(read_promotion(self.web.promotion_file), {"text":"", "channel":""})
+        self.assertEqual(self.web.announcement_file.read_text(), chat["message"])
+        await self.request("/announcement", home)
+        await self.request("/announcement", {**chat,"op":"clear"})
+        self.assertEqual(read_promotion(self.web.promotion_file), {"text":home["message"], "channel":"retro"})
+
     async def test_network_pause_requires_confirmation_and_log_is_private(self):
         self.assertIn("Hub-master password", (await self.request("/network"))[1])
         csrf = await self.login()

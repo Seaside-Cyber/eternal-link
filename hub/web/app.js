@@ -501,13 +501,18 @@ function notice(message = '') {
   $('notice').textContent = message;
   $('notice').hidden = !message;
 }
+let homepagePromotion = {text:"",channel:""};
+let featuredRoom = "";
+
 function goOnline() {
   state.generation += 1;
   state.live = true;
   $('connection').textContent = 'Connected';
   $('connection').classList.add('online');
   $('signin').hidden = true;
+  $('homepage-promotion').hidden = true;
   $('lounge').hidden = false;
+  refreshBanners();
   $('logout').hidden = false;
   drawPanels();
   setView(state.room);
@@ -531,7 +536,9 @@ function goOffline(error = '') {
   $('connection').textContent = 'Signed out';
   $('connection').classList.remove('online');
   $('signin').hidden = false;
+  $('announcement').hidden = true;
   $('lounge').hidden = true;
+  refreshBanners();
   $('logout').hidden = true;
   $('games').hidden = false;
   $('dm-heading').hidden = false;
@@ -542,6 +549,11 @@ function goOffline(error = '') {
 function deliver(result) {
   state.csrf = result.csrf;
   for (const line of result.lines) processLine(line);
+  if (state.live && featuredRoom && state.joined.size) {
+    const room = featuredRoom;
+    featuredRoom = '';
+    if (state.room !== '#'+room) send('/join '+room);
+  }
 }
 async function poll(generation) {
   if (!state.live || generation !== state.generation) return;
@@ -725,18 +737,45 @@ $('install-app').addEventListener('click', async () => {
 });
 
 
-async function refreshAnnouncement() {
+function drawHomepagePromotion() {
+  const button = $('promotion-channel');
+  $('promotion-message').textContent = homepagePromotion.text;
+  button.hidden = !homepagePromotion.channel;
+  button.textContent = featuredRoom === homepagePromotion.channel
+    ? `#${homepagePromotion.channel} selected - sign in to join`
+    : `Join #${homepagePromotion.channel}`;
+  $('homepage-promotion').hidden = state.live || !(homepagePromotion.text || homepagePromotion.channel);
+}
+$('promotion-channel').addEventListener('click', () => {
+  if (!homepagePromotion.channel || state.live) return;
+  featuredRoom = homepagePromotion.channel;
+  drawHomepagePromotion();
+  $('guest-name').focus();
+});
+
+async function refreshBanners() {
+  const connected = state.live;
+  const generation = state.generation;
+  $('announcement').hidden = !connected || !$('announcement').textContent;
+  $('homepage-promotion').hidden = connected || !(homepagePromotion.text || homepagePromotion.channel);
   try {
-    const response = await fetch('api/announcement', {cache:'no-store'});
+    const response = await fetch(connected ? 'api/announcement' : 'api/homepage-promotion', {cache:'no-store'});
     if (!response.ok) return;
-    const {text} = await response.json();
-    if (typeof text !== 'string') return;
-    const bar = $('announcement');
-    if (bar.textContent !== text) bar.textContent = text;
-    bar.hidden = !text;
+    const {text,channel} = await response.json();
+    if (typeof text !== 'string' || state.generation !== generation || state.live !== connected) return;
+    if (connected) {
+      const bar = $('announcement');
+      if (bar.textContent !== text) bar.textContent = text;
+      bar.hidden = !text;
+    } else {
+      const room = typeof channel === 'string' && channel !== 'irc' && publicRooms.includes('#'+channel) ? channel : '';
+      if (featuredRoom && featuredRoom !== room) featuredRoom = '';
+      homepagePromotion = {text,channel:room};
+      drawHomepagePromotion();
+    }
   } catch {
-    // Live chat can continue independently of the announcement.
+    // Chat and sign-in work independently of the banners.
   }
 }
-refreshAnnouncement();
-setInterval(refreshAnnouncement, 60000);
+refreshBanners();
+setInterval(refreshBanners, 60000);

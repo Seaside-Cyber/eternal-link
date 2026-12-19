@@ -40,12 +40,14 @@ h1,h2,p {margin:0}
   border:1px solid var(--edge);border-top-color:#aec6c7;background:var(--bar);
   color:#effafb;box-shadow:3px 3px #060e14;
 }
-.announcement,.chat-footer {
+.announcement,.homepage-promotion,.chat-footer {
   width:min(1240px,calc(100% - 2 * var(--gutter)));margin-inline:auto;
   flex-shrink:0;padding:.4rem .65rem;border:1px solid var(--edge);
   box-shadow:3px 3px #060e14;font-size:.79rem;overflow-wrap:anywhere;
 }
 .announcement {background:#e7dcbc;color:#3b301b;border-top:0;font-weight:bold;text-align:center}
+.homepage-promotion {display:flex;align-items:center;justify-content:center;flex-wrap:wrap;gap:.65rem;background:#cce7df;color:#184d54;font-weight:bold;text-align:center}
+.homepage-promotion button {color:#164a53;max-width:100%;white-space:normal}
 .chat-footer {margin-top:auto;margin-bottom:var(--gutter);background:var(--bar);color:#dcebea;text-align:right}
 .chat-footer a {color:var(--cyan);font-weight:bold}
 .chat-footer a:hover {color:var(--pink)}
